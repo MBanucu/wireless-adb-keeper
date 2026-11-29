@@ -7,8 +7,9 @@ rather than from this repository.
 
 `build.sh` remains the no-network, no-Gradle bootstrap. Gradle is the canonical,
 feature-complete build: it compiles `src-pairing/`, `src-autostart/` and
-`src-control/` and adds `libadb-android`, `blackview-autostart` and
-`android-control-surface`. Neither may silently become the other.
+`src-control/` and adds `libadb-android`, `blackview-autostart`,
+`android-control-surface`, `termux-result` and `termux-run-command`. Neither
+may silently become the other.
 
 ## What was verified here
 
@@ -33,18 +34,22 @@ Verified on 2026-11-24 on Termux aarch64 / Android 15, unrooted, with
 | configuration cache | clean cold 9 s, warm 1 s; clean with build cache 1 s |
 | wrapper | `distributionSha256Sum` matches Gradle's published `.sha256` |
 
-That measurement predates #113. The Gradle build now also resolves
-`io.github.mbanucu:blackview-autostart:0.2.0` and
-`io.github.mbanucu:android-control-surface:0.4.0` from Maven Central, both
-SHA-256 pinned; the bootstrap APK has neither an in-app autostart grant nor a
-working control surface.
+That measurement predates #113 and #68. The Gradle build now also resolves
+`io.github.mbanucu:blackview-autostart:0.2.0`,
+`io.github.mbanucu:android-control-surface:0.4.0`,
+`io.github.mbanucu:termux-result:0.1.0` and
+`io.github.mbanucu:termux-run-command:0.1.0` from Maven Central, all SHA-256
+pinned. The bootstrap APK has neither an in-app autostart grant nor a working
+control surface, but it does run the last two for Termux pinning: `build.sh`
+compiles and dexes the byte-identical vendored copies under
+`third_party/termux-libs` (see [Build](build.md#updating-the-vendored-termux-libraries)).
 
 ## The two builds
 
 | build | command | APK | pairing | autostart | control | dependency |
 |---|---|---|---|---|---|---|
 | **canonical** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | yes | yes | full | `libadb-android` + `spake2`, `blackview-autostart`, `android-control-surface` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | no | no | not-built error | none |
+| bootstrap | `./build.sh` | `wifidebug.apk` | no | no | not-built error | vendored `termux-result`/`termux-run-command` 0.1.0 (no resolution) |
 
 `build.sh` exists for the phone that has no network, no Gradle and no SDK
 configuration. Its aapt2/javac/d8/package/sign pipeline is
@@ -193,8 +198,10 @@ file both builds read, and moving the version into the catalog would make
 `gradle/verification-metadata.xml` carries a SHA-256 for every resolved
 artifact, including `libadb-android`, its transitive
 `com.github.MuntashirAkon.spake2-java:spake2-android`,
-`hiddenapibypass`, `io.github.mbanucu:blackview-autostart:0.2.0` and
-`io.github.mbanucu:android-control-surface:0.4.0` from Maven Central.
+`hiddenapibypass`, `io.github.mbanucu:blackview-autostart:0.2.0`,
+`io.github.mbanucu:android-control-surface:0.4.0`,
+`io.github.mbanucu:termux-result:0.1.0` and
+`io.github.mbanucu:termux-run-command:0.1.0` from Maven Central.
 Dependency verification runs on every build; a changed artifact fails with
 Gradle's verification error instead of silently entering the APK.
 
@@ -208,11 +215,15 @@ is unreachable, the cache or a controlled mirror of the same bytes is the
 fallback. `android-control-surface` 0.4.0 is the same: a plain-Java AAR with no
 runtime dependencies (its POM and Gradle module name none, and `classes.jar`
 has no `kotlin.*` classes), so it needs no exclusion and is not vendored.
+`termux-result`/`termux-run-command` 0.1.0 are the exception: `build.sh` needs
+them for pinning and cannot resolve Maven, so the exact bytes are committed
+under `third_party/termux-libs` as well as resolved by Gradle.
+`verifyVendoredTermux` fails if the two copies drift.
 
 `./gradlew checkDependencyPolicy` is part of `probe` and `check`. It asserts
 that each runtime dependency's catalog version still has a component entry and
-an AAR checksum in the metadata, so a version bump cannot quietly disable the
-pin.
+an artifact checksum (AAR or jar) in the metadata, so a version bump cannot
+quietly disable the pin.
 
 Some entries are host-specific and are added by hand:
 
@@ -411,9 +422,10 @@ cannot reproduce a Termux aapt2 failure.
   phone path, no Gradle), then `./gradlew checkBuildEnv probe lintDebug
   assembleDebug`. It validates the wrapper JAR and the distribution hash before
   any Gradle work.
-- **`bootstrap`** — Ubuntu 24.04. Checks the vendored `termux-apkbuild` pin
-  (`tests/test_apkbuild.py` and `sha256sum -c`), runs `bash build.sh`, and
-  verifies `wifidebug.apk`. It proves the dependency-free path builds on a plain
+- **`bootstrap`** — Ubuntu 24.04. Checks the vendored `termux-apkbuild` and
+  `termux-libs` pins (`tests/test_apkbuild.py` and `sha256sum -c`), runs
+  `bash build.sh`, and verifies `wifidebug.apk` and the library classes in its
+  dex. It proves the dependency-free path builds on a plain
   Linux runner, not only on Termux, and that CI builds the shared tool rather
   than a copy.
 - **`termux`** — opt-in, `runs-on: [self-hosted, termux]`. Runs

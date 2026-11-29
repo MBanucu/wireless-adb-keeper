@@ -4,8 +4,11 @@ import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.check;
 import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.checkTrue;
 import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.report;
 
+import io.github.mbanucu.termux.TermuxResult;
+
 /**
- * The {@code RESULT} line the Termux scripts answer with. The Android half -
+ * The {@code RESULT} line the Termux scripts answer with, through the published
+ * {@code io.github.mbanucu:termux-result:0.1.0} parser. The Android half -
  * receiving the bundle, the service and the Status page - needs a phone; the
  * parsing and the one-line summaries are pure Java.
  */
@@ -22,7 +25,7 @@ public final class TermuxResultTest {
         check("success exposes the value", "5555", pinned.values.get("pinned"));
         check("success UI line carries stdout and exit code",
                 "pinned=5555 (exit 0)", pinned.uiLine());
-        checkTrue("a real pin reports the port", pinned.reportsPinned());
+        checkTrue("a real pin reports the port", pinned.reports("pinned"));
 
         TermuxResult failed = TermuxResult.parse("pin-adb-port.sh",
                 "RESULT error=no-adbd\n", "adbd: no devices\n", 1, -1, "", 2L);
@@ -40,7 +43,7 @@ public final class TermuxResultTest {
                 "RESULT skipped=running\n", "", 0, -1, "", 4L);
         checkTrue("a skipped pin is not an error", skipped.ok());
         checkTrue("a skipped pin does not claim the port is listening",
-                !skipped.reportsPinned());
+                !skipped.reports("pinned"));
 
         TermuxResult crlf = TermuxResult.parse("wifi-on.sh",
                 "wifi_on=1\r\nRESULT wifi=on\r\n", "", 0, -1, "", 5L);
@@ -80,8 +83,8 @@ public final class TermuxResultTest {
 
         checkTrue("a script path with a directory is recognised",
                 TermuxResult.parse("/data/data/com.termux/files/home/wireless-adb-keeper/pin-adb-port.sh",
-                        "RESULT pinned=5555\n", "", 0, -1, "", 13L).isPinScript());
-        checkTrue("wifi-on.sh is recognised", crlf.isWifiScript());
+                        "RESULT pinned=5555\n", "", 0, -1, "", 13L).isScript("pin-adb-port.sh"));
+        checkTrue("wifi-on.sh is recognised", crlf.isScript("wifi-on.sh"));
 
         report("TermuxResultTest");
     }

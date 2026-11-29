@@ -4,6 +4,8 @@ import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.check;
 import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.checkTrue;
 import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.report;
 
+import io.github.mbanucu.termux.TermuxResult;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

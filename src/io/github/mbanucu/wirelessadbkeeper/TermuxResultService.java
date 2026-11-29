@@ -7,6 +7,9 @@ import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.Log;
 
+import io.github.mbanucu.termux.TermuxContract;
+import io.github.mbanucu.termux.TermuxResult;
+
 /**
  * Receives what Termux sends back for a {@code RUN_COMMAND} the app started.
  *
@@ -14,9 +17,9 @@ import android.util.Log;
  * {@code com.termux.RUN_COMMAND_PENDING_INTENT} extra. The base intent names
  * this service and carries the script path; Termux adds a {@code result}
  * {@link Bundle} with {@code stdout}, {@code stderr}, {@code exitCode},
- * {@code err} and {@code errmsg}. The keys are copied from TermuxConstants
- * ({@code TERMUX_SERVICE.EXTRA_PLUGIN_RESULT_BUNDLE*}); Termux's own wiki is
- * the reference, and {@code tools/ResultProbe.java} pins the parser's half.
+ * {@code err} and {@code errmsg}. The keys and the parser come from
+ * {@code io.github.mbanucu:termux-result:0.1.0}; {@code tools/ResultProbe.java}
+ * pins the parser's half.
  *
  * <p>This is deliberately a service, not a receiver: it is the shape Termux's
  * RUN_COMMAND example uses, and the PendingIntent is created by this app, so
@@ -24,14 +27,6 @@ import android.util.Log;
  */
 public final class TermuxResultService extends Service {
     static final String EXTRA_SCRIPT = "io.github.mbanucu.wirelessadbkeeper.SCRIPT";
-
-    // TermuxConstants.TERMUX_SERVICE / RUN_COMMAND_SERVICE.
-    static final String RESULT_BUNDLE = "result";
-    static final String RESULT_STDOUT = "stdout";
-    static final String RESULT_STDERR = "stderr";
-    static final String RESULT_EXIT_CODE = "exitCode";
-    static final String RESULT_ERR = "err";
-    static final String RESULT_ERRMSG = "errmsg";
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -49,26 +44,27 @@ public final class TermuxResultService extends Service {
     private void record(Intent intent) {
         if (intent == null) return;
         String script = intent.getStringExtra(EXTRA_SCRIPT);
-        Bundle bundle = intent.getBundleExtra(RESULT_BUNDLE);
+        Bundle bundle = intent.getBundleExtra(TermuxContract.RESULT_BUNDLE);
         if (bundle == null) {
             Diag.warn(this, "script.no_result",
                     "script=" + basename(script) + " Termux sent no result bundle");
             return;
         }
 
-        Integer exitCode = bundle.containsKey(RESULT_EXIT_CODE)
-                ? bundle.getInt(RESULT_EXIT_CODE) : null;
+        Integer exitCode = bundle.containsKey(TermuxContract.RESULT_EXIT_CODE)
+                ? bundle.getInt(TermuxContract.RESULT_EXIT_CODE) : null;
         TermuxResult result = TermuxResult.parse(
                 script,
-                bundle.getString(RESULT_STDOUT, ""),
-                bundle.getString(RESULT_STDERR, ""),
+                bundle.getString(TermuxContract.RESULT_STDOUT, ""),
+                bundle.getString(TermuxContract.RESULT_STDERR, ""),
                 exitCode,
-                bundle.getInt(RESULT_ERR, TermuxResult.ERR_OK),
-                bundle.getString(RESULT_ERRMSG, ""),
+                bundle.getInt(TermuxContract.RESULT_ERR, TermuxResult.ERR_OK),
+                bundle.getString(TermuxContract.RESULT_ERRMSG, ""),
                 SystemClock.elapsedRealtime());
 
-        String code = result.isPinScript() ? "pin.result" : "script.result";
-        if (result.isPinScript()) {
+        String code = result.isScript(PinnedPort.SCRIPT_NAME)
+                ? "pin.result" : "script.result";
+        if (result.isScript(PinnedPort.SCRIPT_NAME)) {
             // PinnedPort owns the pin reason codes: one event, with the specific
             // cause (allow-external-apps, refused, non-zero, ...).
             PinnedPort.recordResult(this, result);
@@ -79,7 +75,7 @@ public final class TermuxResultService extends Service {
         } else {
             Diag.warn(this, code, result.journal());
         }
-        if (result.isWifiScript()) {
+        if (result.isScript(WifiRadio.SCRIPT_NAME)) {
             WifiRadio.recordResult(result);
         }
     }

@@ -6,8 +6,9 @@
 # The suites are found, not listed: a new `*Test.java` runs here without editing
 # this script or build.gradle.kts. The app sources are compiled too, against the
 # same android.jar build.sh uses when one is available, but the *run* classpath
-# has only the test output on it. A suite that reaches an Android API by accident
-# therefore fails with NoClassDefFoundError instead of passing quietly.
+# has only the test output and the pure-Java vendored Termux jars on it. A suite
+# that reaches an Android API by accident therefore fails with
+# NoClassDefFoundError instead of passing quietly.
 #
 # Two things make this fast, borrowed from android-accessible-terminal's
 # terminal/test.sh: javac runs again only when the file list or an mtime changed
@@ -50,6 +51,21 @@ done
 if [ -n "$android_jar" ] && [ ! -f "$android_jar" ]; then
     android_jar=
 fi
+
+# The Termux result parser and contract are the published 0.1.0 library, read
+# from the same vendored pin build.sh dexes. The AAR's classes are not needed
+# here: the suites only touch the pure-Java parser.
+termux_libs=$root/third_party/termux-libs
+termux_version=$(cat "$termux_libs/VERSION")
+termux_result_jar=$termux_libs/termux-result-$termux_version.jar
+termux_command_jar=$termux_libs/termux-run-command-$termux_version-classes.jar
+for jar in "$termux_result_jar" "$termux_command_jar"; do
+    if [ ! -f "$jar" ]; then
+        echo "FAIL missing $jar; restore third_party/termux-libs" >&2
+        exit 1
+    fi
+done
+lib_cp=$termux_result_jar:$termux_command_jar
 
 # With a jar, compile the whole app: the suites may then reach any class and
 # the run classpath still has no android.jar. Without one, keep only the sources
@@ -107,6 +123,9 @@ current=$listing.new
         printf ' %s' "$(stat -c '%Y:%s' "$android_jar")"
     fi
     printf '\n'
+    for jar in "$termux_result_jar" "$termux_command_jar"; do
+        printf '%s %s\n' "$(stat -c '%Y:%s' "$jar")" "$jar"
+    done
     for file in "${sources[@]}" "${test_sources[@]}"; do
         printf '%s %s\n' "$(stat -c '%Y:%s' "$file")" "$file"
     done
@@ -120,7 +139,9 @@ if [ ! -f "$listing" ] || [ ! -d "$work" ] || ! cmp -s "$current" "$listing"; th
     mkdir -p "$work"
     javac_args=(-nowarn --release 17 -encoding UTF-8 -d "$work")
     if [ -n "$android_jar" ]; then
-        javac_args+=(-cp "$android_jar")
+        javac_args+=(-cp "$android_jar:$lib_cp")
+    else
+        javac_args+=(-cp "$lib_cp")
     fi
     javac "${javac_args[@]}" "${sources[@]}" "${test_sources[@]}"
     mv "$current" "$listing"
@@ -138,4 +159,4 @@ for file in "${tests[@]}"; do
 done
 
 # No android.jar here on purpose: see the comment at the top.
-java -cp "$work" io.github.mbanucu.wirelessadbkeeper.harness.SuiteRunner "${classes[@]}"
+java -cp "$work:$lib_cp" io.github.mbanucu.wirelessadbkeeper.harness.SuiteRunner "${classes[@]}"

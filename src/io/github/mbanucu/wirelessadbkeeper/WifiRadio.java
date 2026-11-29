@@ -7,6 +7,9 @@ import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
 
+import io.github.mbanucu.termux.TermuxContract;
+import io.github.mbanucu.termux.TermuxResult;
+
 /**
  * Turns the Wi-Fi radio on.
  *
@@ -21,9 +24,11 @@ import android.util.Log;
  * so a failed Wi-Fi-on is not ambiguous between the app key and Termux.
  */
 public final class WifiRadio {
+    /** The Termux-side script name; the result parser lives in the library. */
+    static final String SCRIPT_NAME = "wifi-on.sh";
     /** Copied next to pin-adb-port.sh by the checkout's install step. */
     private static final String SCRIPT =
-            "/data/data/com.termux/files/home/wireless-adb-keeper/wifi-on.sh";
+            TermuxContract.DEFAULT_HOME + "/wireless-adb-keeper/" + SCRIPT_NAME;
     /** The Gradle-only transport, reached by name so build.sh still compiles. */
     private static final String TLS_WIFI_CLASS =
             "io.github.mbanucu.wirelessadbkeeper.TlsWifiTransport";
@@ -47,7 +52,7 @@ public final class WifiRadio {
     }
 
     static void recordResult(TermuxResult r) {
-        if (r == null || !r.isWifiScript()) return;
+        if (r == null || !r.isScript(SCRIPT_NAME)) return;
         lastResult = r;
     }
 

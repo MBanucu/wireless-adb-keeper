@@ -40,6 +40,13 @@ blackview-autostart = "0.2.0"
 # compiles src/ without dependency resolution and ships an honest stub.
 android-control-surface = "0.4.0"
 
+# The Termux RUN_COMMAND intent/result library, also published on Maven Central.
+# Gradle resolves both modules; build.sh runs the same code from the pinned,
+# byte-identical copies under third_party/termux-libs (see docs/build.md).
+# termux-run-command depends on termux-result at the same version.
+termux-result = "0.1.0"
+termux-run-command = "0.1.0"
+
 [libraries]
 # Pairing (SPAKE2 + TLS) only; build.sh never sees this and its APK has no
 # dependency, no native library and no pairing screen.
@@ -53,6 +60,12 @@ blackview-autostart = { module = "io.github.mbanucu:blackview-autostart", versio
 # The control surface's gate, token, reply and extras code. Gradle-only, like
 # blackview-autostart: build.sh compiles src/ and answers with a not-built error.
 android-control-surface = { module = "io.github.mbanucu:android-control-surface", version.ref = "android-control-surface" }
+
+# Termux's RUN_COMMAND contract/parser and its Android intent/service adapter.
+# Unlike the control surface these are not Gradle-only: build.sh compiles the
+# same calls against the vendored jar, so pinning keeps working without Gradle.
+termux-result = { module = "io.github.mbanucu:termux-result", version.ref = "termux-result" }
+termux-run-command = { module = "io.github.mbanucu:termux-run-command", version.ref = "termux-run-command" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

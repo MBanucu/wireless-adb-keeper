@@ -1,5 +1,7 @@
 package io.github.mbanucu.wirelessadbkeeper;
 
+import io.github.mbanucu.termux.TermuxResult;
+
 import java.util.Locale;
 
 /**
