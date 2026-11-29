@@ -181,6 +181,21 @@ jobs:
             echo "the bootstrap APK declares the library's autostart service" >&2
             exit 1
           fi
+          # #68: the bootstrap has no android-control-surface, so the library's
+          # classes must not be in the dex. The provider and receiver stay
+          # declared and answer the explicit not-built error instead.
+          dex=$(mktemp)
+          trap 'rm -f "$dex"' EXIT
+          "$SDK/build-tools/35.0.0/dexdump" wifidebug.apk > "$dex"
+          if grep -q "Class descriptor.*Lio/github/mbanucu/control/" "$dex"; then
+            echo "the bootstrap APK contains android-control-surface classes" >&2
+            exit 1
+          fi
+          for component in ControlProvider ControlReceiver; do
+            grep -q "Class descriptor.*Lio/github/mbanucu/wirelessadbkeeper/$component;" "$dex"
+          done
+          "$SDK/build-tools/35.0.0/dexdump" -d wifidebug.apk > "$dex"
+          grep -q "is not built into this APK" "$dex"
 
   # The Ubuntu job above cannot exercise Termux's bionic aapt2 or the on-phone
   # Gradle daemon. This job runs the documented one-command path on a

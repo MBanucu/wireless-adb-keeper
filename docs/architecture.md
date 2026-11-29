@@ -37,6 +37,11 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   reachable with `adb shell content call` and readable through `scripts/keeper.sh`.
   `ControlReceiver` is the same dispatch over an ordered broadcast, the only
   control channel an ordinary app uid can reach (see [Control from Termux](control.md#control-from-termux-no-adb)).
+  The gate, control token, reply grammar and `content call` extras parser come
+  from `io.github.mbanucu:android-control-surface:0.4.0` (Maven Central); this
+  repo keeps only the method switch and its log lines in `src-control/`. The
+  dependency-free bootstrap has no AAR, so the same components answer with an
+  explicit not-built error there.
 - `PinnedPort` — probes `127.0.0.1:5555` every 10 seconds and, when nothing listens, asks
   Termux to run `scripts/pin-adb-port.sh` through Termux's own `RUN_COMMAND` API. All the
   decisions (when to ask, how often, whether Termux is usable) live here.

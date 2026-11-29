@@ -15,9 +15,9 @@ import android.os.Bundle;
  * {@link ControlProvider} is entered, so a token cannot help that path.
  *
  * <p>An explicit ordered broadcast is allowed from an app. This receiver runs
- * the same dispatch as the provider and returns the reply as the broadcast
- * result for `am broadcast` to print. Exporting it does not widen access:
- * without the token, or with a wrong one, an ordinary app is refused.
+ * the same library dispatch as the provider and returns the reply as the
+ * broadcast result for `am broadcast` to print. Exporting it does not widen
+ * access: without the token, or with a wrong one, an ordinary app is refused.
  *
  * <p>The token is the whole gate here. BroadcastReceiver does not expose a
  * trustworthy sender uid on every supported release (it is not a Binder call
@@ -27,6 +27,10 @@ import android.os.Bundle;
  * <p>A force-stopped app receives no broadcasts; the provider called by
  * `adb shell content call` still starts it. That is why `keeper.sh` remains the
  * recovery path and this receiver is the no-adb path.
+ *
+ * <p>The dispatch itself is {@code src-control/ControlSurfaceImpl.java} via
+ * {@link ControlSurfaceBridge}; the async autostart seam below stays here
+ * because it needs {@link #goAsync()}.
  */
 public class ControlReceiver extends BroadcastReceiver {
     public static final String ACTION = "io.github.mbanucu.wirelessadbkeeper.CONTROL";
@@ -48,6 +52,11 @@ public class ControlReceiver extends BroadcastReceiver {
         // goAsync() moves the work off the main thread while the ordered
         // broadcast still carries the reply. Every other method stays
         // synchronous: they answer immediately and need no second thread.
+        //
+        // The library's ControlReceiver makes onReceive final and offers no
+        // async hook, so this app keeps the broadcast entry point and only the
+        // dispatch moves into the library. The bootstrap (no library) runs the
+        // same seam and gets the explicit not-built reply from the bridge.
         if ("autostart".equals(method)) {
             final PendingResult pending = goAsync();
             final Bundle request = extras;
@@ -57,11 +66,11 @@ public class ControlReceiver extends BroadcastReceiver {
                 @Override
                 public void run() {
                     try {
-                        ControlProvider.Result r =
-                                ControlProvider.handle(app, -1, "autostart", arg, request);
+                        Bundle r = ControlSurfaceBridge.call(
+                                app, -1, "autostart", arg, request);
                         if (ordered) {
-                            pending.setResultCode(r.code);
-                            pending.setResultData(r.data);
+                            pending.setResultCode(r.getInt("code", 500));
+                            pending.setResultData(r.getString("data", ""));
                         }
                     } finally {
                         pending.finish();
@@ -73,14 +82,13 @@ public class ControlReceiver extends BroadcastReceiver {
 
         // -1 makes the uid gate a no-op here; the token is the gate. The app
         // logs "broadcast sender" rather than inventing a uid it cannot trust.
-        ControlProvider.Result r =
-                ControlProvider.handle(context, -1, method, arg, extras);
+        Bundle r = ControlSurfaceBridge.call(context, -1, method, arg, extras);
         // The wrapper sends an ordered broadcast; a plain one has no reply
         // channel, so do not trip the platform's "result during non-ordered
         // broadcast" warning just to throw the answer away.
         if (isOrderedBroadcast()) {
-            setResultCode(r.code);
-            setResultData(r.data);
+            setResultCode(r.getInt("code", 500));
+            setResultData(r.getString("data", ""));
         }
     }
 }

@@ -56,7 +56,11 @@ Gradle APK; the dependency-free bootstrap has neither.
   (shell uid). `keeperctl.sh` needs no adb: it sends the token-gated ordered
   broadcast, so it works from Termux where `content call` is not permitted.
   Prefer `keeperctl.sh` on the phone when `adb` is not attached; the commands
-  are otherwise the same.
+  are otherwise the same. Both reach the app's control surface, whose uid gate,
+  token and `key=value` reply grammar come from
+  `io.github.mbanucu:android-control-surface:0.4.0`; only the Gradle APK has
+  that library. The dependency-free `build.sh` APK answers control calls with an
+  explicit not-built error.
 
 ## Deployment layouts
 

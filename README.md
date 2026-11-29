@@ -34,7 +34,8 @@ Neither half can be solved by the app alone:
 - Canonical APK (`tools/termux-build.sh`): JDK 17+, Android SDK platform 35, and
   Termux's bionic `aapt2` (`pkg install aapt`). The wrapper pins Gradle 9.9.2
   and AGP 9.5.2, and the APK resolves `io.github.mbanucu:blackview-autostart:0.2.0`
-  (Maven Central) and `com.github.MuntashirAkon:libadb-android:3.1.1`.
+  and `io.github.mbanucu:android-control-surface:0.4.0` (both Maven Central) and
+  `com.github.MuntashirAkon:libadb-android:3.1.1`.
 - For the watchdog: `python3`, `adb-harness[mdns]==0.2.3` (optional; enables
   mDNS discovery — `bash tools/setup-adb-harness.sh`), `termux-wake-lock`
   (Termux:API not required for the lock itself; the `termux-wake-lock` binary ships
@@ -67,8 +68,10 @@ With no laptop at all, stay inside Termux: `./build.sh` builds the dependency-fr
 APK, `./scripts/pair-local.sh 123456` pairs Termux's adb the first time, and
 `./scripts/adb-keepalive.sh` keeps the connection. That APK keeps wireless debugging on
 and opens the Wi-Fi panel, but leaves pinning 5555, switching Wi-Fi on and the
-in-app DokeOS autostart grant to Termux or its pinned CLI; see
-[Limits](docs/limits.md).
+in-app DokeOS autostart grant to Termux or its pinned CLI; it also has no
+`android-control-surface` library, so the exported provider and receiver answer
+every control call with an explicit not-built error. The Gradle APK is the one
+with a working control surface. See [Limits](docs/limits.md).
 
 ## Scripts and entry points
 

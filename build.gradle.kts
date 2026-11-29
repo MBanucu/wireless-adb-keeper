@@ -14,6 +14,7 @@
 
 import java.io.File
 import java.util.Properties
+import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.transform.OutputKeys
 import javax.xml.transform.TransformerFactory
@@ -22,6 +23,7 @@ import javax.xml.transform.stream.StreamResult
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Exec
@@ -30,6 +32,7 @@ import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -339,6 +342,9 @@ abstract class CheckDependencyPolicy : DefaultTask() {
     abstract val blackviewAutostartVersion: Property<String>
 
     @get:Input
+    abstract val androidControlSurfaceVersion: Property<String>
+
+    @get:Input
     abstract val generatingMetadata: Property<Boolean>
 
     @get:InputFiles
@@ -366,6 +372,8 @@ abstract class CheckDependencyPolicy : DefaultTask() {
         val dependencies = listOf(
             Triple("com.github.MuntashirAkon", "libadb-android", libadbVersion.get()),
             Triple("io.github.mbanucu", "blackview-autostart", blackviewAutostartVersion.get()),
+            Triple("io.github.mbanucu", "android-control-surface",
+                androidControlSurfaceVersion.get()),
         )
         for ((group, name, version) in dependencies) {
             val component = "group=\"$group\" name=\"$name\" version=\"$version\""
@@ -382,8 +390,10 @@ abstract class CheckDependencyPolicy : DefaultTask() {
             }
         }
         logger.lifecycle(
-            "dependency policy: libadb-android ${libadbVersion.get()} and " +
-                "blackview-autostart ${blackviewAutostartVersion.get()} have verification checksums"
+            "dependency policy: libadb-android ${libadbVersion.get()}, " +
+                "blackview-autostart ${blackviewAutostartVersion.get()} and " +
+                "android-control-surface ${androidControlSurfaceVersion.get()} " +
+                "have verification checksums"
         )
     }
 }
@@ -422,6 +432,7 @@ val checkDependencyPolicy = tasks.register<CheckDependencyPolicy>("checkDependen
     description = "Checks each runtime dependency has a checksum in gradle/verification-metadata.xml."
     libadbVersion.set(libs.versions.libadb)
     blackviewAutostartVersion.set(libs.versions.blackview.autostart)
+    androidControlSurfaceVersion.set(libs.versions.android.control.surface)
     generatingMetadata.set(gradle.startParameter.writeDependencyVerifications.isNotEmpty())
     verificationMetadata.from(layout.projectDirectory.file("gradle/verification-metadata.xml"))
 }
@@ -442,10 +453,12 @@ android {
 
     sourceSets["main"].apply {
         manifest.srcFile(stagedManifest)
-        // `src-pairing` needs libadb-android, and `src-autostart` needs
-        // blackview-autostart. Neither is part of the dependency-free build.sh
-        // APK; they only join the Gradle sources.
-        java.directories.addAll(listOf("src", "src-pairing", "src-autostart"))
+        // `src-pairing` needs libadb-android, `src-autostart` needs
+        // blackview-autostart and `src-control` needs android-control-surface.
+        // None is part of the dependency-free build.sh APK; they only join the
+        // Gradle sources. `src/` keeps the always-compiled bridge and the
+        // bootstrap's honest not-built provider/receiver.
+        java.directories.addAll(listOf("src", "src-pairing", "src-autostart", "src-control"))
     }
 
     compileOptions {
@@ -486,6 +499,11 @@ dependencies {
     implementation(libs.blackview.autostart) {
         exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
     }
+    // The control provider/receiver bases, uid gate, token and content-call
+    // extras parser. 0.4.0's POM and Gradle module declare no runtime
+    // dependencies and classes.jar has no kotlin.* classes, so unlike
+    // blackview-autostart it needs no exclusion.
+    implementation(libs.android.control.surface)
 }
 
 tasks.named("preBuild") {
@@ -509,26 +527,80 @@ tasks.named("preBuild") {
 // remaining probes are the zero-dependency stand-in, and `test`/`check` depend
 // on them.
 // ---------------------------------------------------------------------------
+/**
+ * Copies one {@code classes.jar} out of an AAR for a plain JavaCompile.
+ *
+ * <p>A custom task keeps the probe pipeline configuration-cache safe: a
+ * {@code Sync} with {@code zipTree(...)} in a build-script closure captures the
+ * script object, which Gradle cannot store. The AAR arrives as a lazy
+ * {@link ConfigurableFileCollection}, so the dependency is resolved only when
+ * the probe tasks run.
+ */
+@DisableCachingByDefault(because = "Extracts one jar for a host probe")
+abstract class ExtractClassesJar : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val aar: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun extract() {
+        val archive = aar.singleFile
+        val target = outputDir.get().file("android-control-surface.jar").asFile
+        target.parentFile.mkdirs()
+        ZipFile(archive).use { zip ->
+            val entry = zip.getEntry("classes.jar")
+                ?: throw GradleException("$archive has no classes.jar")
+            zip.getInputStream(entry).use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+}
+
 val probeClasses = layout.buildDirectory.dir("probe/classes")
+val probeLibrary = layout.buildDirectory.file("probe/lib/android-control-surface.jar")
 val bootClasspath = androidComponents.sdkComponents.bootClasspath
+
+// A plain JavaCompile cannot read a class from inside an AAR; AGP unpacks it
+// only for its own Android compile tasks. TokenProbe exercises the library's
+// ControlToken (plain java.*), so extract that one classes.jar for the probe
+// classpath and the JavaExec run.
+val probeControlSurface = configurations.create("probeControlSurface") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+dependencies {
+    probeControlSurface(libs.android.control.surface)
+}
+
+val extractProbeControlSurface = tasks.register<ExtractClassesJar>("extractProbeControlSurface") {
+    group = "verification"
+    description = "Extracts the control-surface classes.jar for the host probes."
+    aar.from(probeControlSurface)
+    outputDir.set(layout.buildDirectory.dir("probe/lib"))
+}
 
 val compileProbes = tasks.register<JavaCompile>("compileProbes") {
     group = "verification"
     description = "Compiles tools/*.java and the src classes they exercise."
+    dependsOn(extractProbeControlSurface)
     source(
         fileTree("tools") { include("*.java") },
         file("src/io/github/mbanucu/wirelessadbkeeper/AdbKey.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/AdbClient.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/AdbIdentity.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/Base64Codec.java"),
-        file("src/io/github/mbanucu/wirelessadbkeeper/ControlToken.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/DiagFormat.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/DiagJournal.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/DiagRetention.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/DiagRotation.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/TermuxResult.java"),
     )
-    classpath = files(bootClasspath)
+    classpath = files(bootClasspath, probeLibrary)
     destinationDirectory.set(probeClasses)
     sourceCompatibility = "17"
     targetCompatibility = "17"
@@ -537,9 +609,9 @@ val compileProbes = tasks.register<JavaCompile>("compileProbes") {
 
 val probeToken = tasks.register<JavaExec>("probeToken") {
     group = "verification"
-    description = "Runs TokenProbe (ControlToken); needs no device."
+    description = "Runs TokenProbe (android-control-surface ControlToken); needs no device."
     dependsOn(compileProbes)
-    classpath = files(probeClasses, bootClasspath)
+    classpath = files(probeClasses, bootClasspath, probeLibrary)
     mainClass.set("io.github.mbanucu.wirelessadbkeeper.TokenProbe")
     args(layout.buildDirectory.dir("probe/token").get().asFile.absolutePath)
 }

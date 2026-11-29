@@ -8,10 +8,12 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.Arrays;
 import java.util.Set;
 
+import io.github.mbanucu.control.ControlToken;
+
 /**
- * Host-side probe for {@link ControlToken}: mints in a directory, reloads, and
- * checks the parts that need no device (32 raw bytes, 0600, hex reply, constant
- * comparison outcome, corrupt-file behaviour).
+ * Host-side probe for the pinned library's {@link ControlToken}: mints in a
+ * directory, reloads, and checks the parts that need no device (32 raw bytes,
+ * 0600, hex reply, constant comparison outcome, corrupt-file behaviour).
  *
  * <p>The real location is device-protected app storage, which needs Android and
  * is therefore checked on the phone. The broadcast transport, the shell uid
@@ -23,8 +25,9 @@ public final class TokenProbe {
         deleteTree(dir);
 
         int failures = 0;
-        String first = ControlToken.loadOrCreate(dir);
-        File file = new File(dir, ControlToken.FILE);
+        File file = new File(dir, ControlToken.DEFAULT_FILE);
+        ControlToken token = ControlToken.atFile(file);
+        String first = token.issue();
         byte[] raw = Files.readAllBytes(Paths.get(file.getAbsolutePath()));
         System.out.println("file      " + file + " bytes=" + raw.length);
         failures += check("token file is 32 raw bytes", raw.length == ControlToken.BYTES);
@@ -36,39 +39,42 @@ public final class TokenProbe {
         failures += check("issued token is 64 lowercase hex characters",
                 first.matches("[0-9a-f]{64}"));
 
-        String second = ControlToken.loadOrCreate(dir);
+        String second = token.issue();
         failures += check("reload returns the same token", first.equals(second));
         failures += check("reload leaves the file alone",
                 Arrays.equals(raw, Files.readAllBytes(Paths.get(file.getAbsolutePath()))));
 
-        File other = new File(dir.getAbsolutePath() + "-other");
-        deleteTree(other);
-        String different = ControlToken.loadOrCreate(other);
+        File otherDir = new File(dir.getAbsolutePath() + "-other");
+        deleteTree(otherDir);
+        String different = ControlToken.atFile(
+                new File(otherDir, ControlToken.DEFAULT_FILE)).issue();
         failures += check("a second install mints a different token", !first.equals(different));
-        deleteTree(other);
+        deleteTree(otherDir);
 
-        failures += check("the issued token is accepted", ControlToken.matches(raw, first));
-        failures += check("a token with one changed character is refused",
-                !ControlToken.matches(raw, flip(first)));
-        failures += check("an uppercase token is refused",
-                !ControlToken.matches(raw, first.toUpperCase()));
+        failures += check("the issued token is accepted", token.accept(first));
+        failures += check("a token with one changed character is refused", !token.accept(flip(first)));
+        failures += check("an uppercase token is refused", !token.accept(first.toUpperCase()));
         failures += check("a truncated token is refused",
-                !ControlToken.matches(raw, first.substring(0, 63)));
-        failures += check("an absent token is refused", !ControlToken.matches(raw, null));
-        failures += check("an empty token is refused", !ControlToken.matches(raw, ""));
-        failures += check("no stored token refuses a guess", !ControlToken.matches(null, first));
+                !token.accept(first.substring(0, 63)));
+        failures += check("an absent token is refused", !token.accept(null));
+        failures += check("an empty token is refused", !token.accept(""));
+        failures += check("the issued token is accepted by matches",
+                ControlToken.matches(raw, first));
+        failures += check("no stored token refuses a guess",
+                !ControlToken.matches(null, first));
 
-        File broken = new File(dir.getAbsolutePath() + "-broken");
-        deleteTree(broken);
-        if (!broken.mkdirs()) {
-            throw new IOException("could not create " + broken);
+        File brokenDir = new File(dir.getAbsolutePath() + "-broken");
+        deleteTree(brokenDir);
+        if (!brokenDir.mkdirs()) {
+            throw new IOException("could not create " + brokenDir);
         }
-        Files.write(Paths.get(new File(broken, ControlToken.FILE).getAbsolutePath()),
+        File brokenFile = new File(brokenDir, ControlToken.DEFAULT_FILE);
+        Files.write(Paths.get(brokenFile.getAbsolutePath()),
                 new byte[ControlToken.BYTES - 1]);
         failures += check("a short token file is reported, not replaced",
-                loadFailsWithoutReplacing(broken));
+                issueFailsWithoutReplacing(brokenFile));
 
-        deleteTree(broken);
+        deleteTree(brokenDir);
         deleteTree(dir);
         System.out.println(failures == 0 ? "OK" : failures + " check(s) failed");
         System.exit(failures == 0 ? 0 : 1);
@@ -80,8 +86,7 @@ public final class TokenProbe {
         return token.substring(0, token.length() - 1) + replacement;
     }
 
-    private static boolean loadFailsWithoutReplacing(File dir) {
-        File file = new File(dir, ControlToken.FILE);
+    private static boolean issueFailsWithoutReplacing(File file) {
         byte[] before;
         try {
             before = Files.readAllBytes(Paths.get(file.getAbsolutePath()));
@@ -89,7 +94,7 @@ public final class TokenProbe {
             return false;
         }
         try {
-            ControlToken.loadOrCreate(dir);
+            ControlToken.atFile(file).issue();
             return false;
         } catch (IOException expected) {
             try {
@@ -103,7 +108,7 @@ public final class TokenProbe {
     }
 
     private static Set<PosixFilePermission> perms(File file) throws Exception {
-        return Files.getPosixFilePermissions(Paths.get(file.getAbsolutePath()));
+        return Files.getPosixFilePermissions(file.toPath().toAbsolutePath());
     }
 
     private static int check(String what, boolean ok) {

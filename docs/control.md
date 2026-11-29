@@ -10,6 +10,17 @@ Every action is also a shell command, so the app never needs to be tapped.
 `scripts/keeper.sh` wraps the raw call; `content call` starts the app even when it was
 force-stopped or only just installed, which a broadcast cannot do.
 
+The provider/receiver mechanism is
+`io.github.mbanucu:android-control-surface:0.4.0` from Maven Central: its
+`ControlSurface` owns the uid allowlist, the control token, the `code`/`data`
+reply and the `--extra` parser. This repo keeps the method names, replies and
+log lines in `src-control/ControlSurfaceImpl.java` and the token store path at
+`/data/user_de/0/<package>/files/adb-identity/control.token`. The
+dependency-free `build.sh` APK cannot resolve the AAR, so its control calls
+answer with an explicit `error=... is not built into this APK ...` reply (the
+`autostart` method keeps its blackview-autostart wording) and never a silent
+success; use the Gradle APK for the control surface.
+
 ```bash
 ./scripts/keeper.sh status            # the Status page as key=value lines
 ./scripts/keeper.sh enable            # Enable now

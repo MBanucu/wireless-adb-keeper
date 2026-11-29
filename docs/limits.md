@@ -15,6 +15,12 @@
   APK has no AAR and no screen walk: `content call --method autostart` says so
   explicitly, and you use the pinned `autostart-allow.sh` from the same release
   instead ([Install](install.md#the-dokeos-autostart-row)).
+- The control surface's uid gate, control token and `--extra` parsing belong to
+  `io.github.mbanucu:android-control-surface:0.4.0`, which only the Gradle APK
+  resolves. The dependency-free `build.sh` APK keeps the exported provider and
+  receiver but answers every method with `error=<method> is not built into this
+  APK ...`, never `NoClassDefFoundError` and never a silent success. Use the
+  Gradle APK for `scripts/keeper.sh` and `scripts/keeperctl.sh`.
 - `WifiNetworkSpecifier` (local-only mode) always needs a tap. Both modes need the saved
   passphrase unless the network is open or enhanced open (OWE).
 - The TCP scan misses the live port if another scan runs at the same time — hence the

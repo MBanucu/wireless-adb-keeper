@@ -78,7 +78,8 @@ The dependency-free bootstrap APK (`./build.sh`, `wifidebug.apk`) has no AAR and
 therefore no in-app autostart. `content call --method autostart` answers with an
 explicit `error=autostart is not built into this APK ...` instead of failing
 silently, and `install.sh --autostart` goes straight to the pinned CLI. That is
-part of the reduced bootstrap feature set, alongside no pairing and no libadb;
+part of the reduced bootstrap feature set, alongside no pairing, no libadb and
+no `android-control-surface` (every control call answers a not-built error);
 see [Build](build.md#the-two-builds).
 
 After the next reboot, `./scripts/keeper.sh diag | grep oem.autostart` is the

@@ -6,9 +6,9 @@ dependency and the wrapper are pinned, and which warnings come from the tools
 rather than from this repository.
 
 `build.sh` remains the no-network, no-Gradle bootstrap. Gradle is the canonical,
-feature-complete build: it compiles `src-pairing/` and `src-autostart/` and adds
-`libadb-android` and `blackview-autostart`. Neither may silently become the
-other.
+feature-complete build: it compiles `src-pairing/`, `src-autostart/` and
+`src-control/` and adds `libadb-android`, `blackview-autostart` and
+`android-control-surface`. Neither may silently become the other.
 
 ## What was verified here
 
@@ -34,15 +34,17 @@ Verified on 2026-11-24 on Termux aarch64 / Android 15, unrooted, with
 | wrapper | `distributionSha256Sum` matches Gradle's published `.sha256` |
 
 That measurement predates #113. The Gradle build now also resolves
-`io.github.mbanucu:blackview-autostart:0.2.0` from Maven Central, SHA-256
-pinned; the bootstrap APK has no in-app autostart.
+`io.github.mbanucu:blackview-autostart:0.2.0` and
+`io.github.mbanucu:android-control-surface:0.4.0` from Maven Central, both
+SHA-256 pinned; the bootstrap APK has neither an in-app autostart grant nor a
+working control surface.
 
 ## The two builds
 
-| build | command | APK | pairing | autostart | dependency |
-|---|---|---|---|---|---|
-| **canonical** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | yes | yes | `libadb-android` + `spake2`, `blackview-autostart` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | no | no | none |
+| build | command | APK | pairing | autostart | control | dependency |
+|---|---|---|---|---|---|---|
+| **canonical** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | yes | yes | full | `libadb-android` + `spake2`, `blackview-autostart`, `android-control-surface` |
+| bootstrap | `./build.sh` | `wifidebug.apk` | no | no | not-built error | none |
 
 `build.sh` exists for the phone that has no network, no Gradle and no SDK
 configuration. Its aapt2/javac/d8/package/sign pipeline is
@@ -177,6 +179,7 @@ and the argument passing without a device, SDK or Gradle.
 | `libadb` | the `libadb-android` library alias |
 | `hiddenapibypass` | the hidden-API exemption alias used during pairing |
 | `blackview-autostart` | the DokeOS autostart library alias |
+| `android-control-surface` | the control-surface library alias |
 
 The Android package and version still come from `AndroidManifest.xml`, which
 `build.sh` also links with aapt2. That is deliberate: the manifest is the one
@@ -190,9 +193,10 @@ file both builds read, and moving the version into the catalog would make
 `gradle/verification-metadata.xml` carries a SHA-256 for every resolved
 artifact, including `libadb-android`, its transitive
 `com.github.MuntashirAkon.spake2-java:spake2-android`,
-`hiddenapibypass`, and `io.github.mbanucu:blackview-autostart:0.2.0` from
-Maven Central. Dependency verification runs on every build; a changed artifact
-fails with Gradle's verification error instead of silently entering the APK.
+`hiddenapibypass`, `io.github.mbanucu:blackview-autostart:0.2.0` and
+`io.github.mbanucu:android-control-surface:0.4.0` from Maven Central.
+Dependency verification runs on every build; a changed artifact fails with
+Gradle's verification error instead of silently entering the APK.
 
 The two libadb modules are also committed under `gradle/vendor/`, so the
 canonical build no longer needs JitPack to resolve them.
@@ -201,7 +205,9 @@ metadata without a Gradle cache; CI runs it before any Gradle work.
 `blackview-autostart` is small, has no runtime dependencies and resolves from
 Maven Central (or the Gradle cache offline), so it is not vendored; if Central
 is unreachable, the cache or a controlled mirror of the same bytes is the
-fallback.
+fallback. `android-control-surface` 0.4.0 is the same: a plain-Java AAR with no
+runtime dependencies (its POM and Gradle module name none, and `classes.jar`
+has no `kotlin.*` classes), so it needs no exclusion and is not vendored.
 
 `./gradlew checkDependencyPolicy` is part of `probe` and `check`. It asserts
 that each runtime dependency's catalog version still has a component entry and

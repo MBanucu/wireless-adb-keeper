@@ -245,14 +245,14 @@ close #1 with the measured numbers.
 ## Adopting the extracted libraries · [#68](https://github.com/MBanucu/wireless-adb-keeper/issues/68)
 
 The mechanisms extracted from this repo move in one slice at a time; the app's
-own decisions stay here. Only the mDNS discovery slice has a released
-dependency, so it is the only one adopted now.
+own decisions stay here. mDNS discovery and the control surface have released
+dependencies and are adopted.
 
 | piece | state |
 | --- | --- |
 | mDNS discovery: `adb-mdns.py` → `adb-connect` | **done.** `adb-harness[mdns]==0.2.3` is pinned in `tools/requirements.txt`; `scripts/discover.sh` runs it from `tools/.venv` or `PATH`. `scripts/scan_ports.py` stays until adb-harness grows the TCP-table/loopback scan fallback. `tools/check-adb-harness.sh` fails if a zeroconf browser or `adb-mdns.py` comes back. |
 | `TermuxResult` / `TermuxResultService` → `termux-run-command` | **blocked on a release.** Not on Maven Central yet. Keep the local copies and the pin-specific freshness/fallback logic (`RESULT_FRESH_MS`, `FALLBACK_MS`, `noteProbeFallback`) until it is. |
-| `ControlProvider` / `ControlReceiver` / `ControlToken` → `android-control-surface` | **blocked on a release.** Not on Maven Central yet. `scripts/keeperctl.sh` output and the existing `--method` names must not change when it lands. |
+| `ControlProvider` / `ControlReceiver` / `ControlToken` → `android-control-surface` | **done.** `io.github.mbanucu:android-control-surface:0.4.0` is pinned in `gradle/libs.versions.toml`; `src-control/ControlSurfaceImpl.java` keeps only the method switch and its log lines. The `--method` names, replies and `scripts/keeperctl.sh` output are unchanged, and `tools/control-surface-guard.sh` fails if a local token/gate/`--extra` parser comes back. |
 | `build.sh` → `termux-apkbuild` | **blocked on a release.** The Gradle path stays untouched. |
 | CI guard for raw `RUN_COMMAND_` strings and `ContentProvider` CRUD stubs | still open; this slice adds only the mDNS guard. |
 

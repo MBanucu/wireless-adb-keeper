@@ -34,6 +34,12 @@ hiddenapibypass = "6.1"
 # does not compile src-autostart/, so its APK has no in-app autostart.
 blackview-autostart = "0.2.0"
 
+# The control surface's provider/receiver bases, uid gate, token and content
+# call extras parser. Published on Maven Central; the exact version and the
+# SHA-256 in gradle/verification-metadata.xml are the pin. Gradle-only: build.sh
+# compiles src/ without dependency resolution and ships an honest stub.
+android-control-surface = "0.4.0"
+
 [libraries]
 # Pairing (SPAKE2 + TLS) only; build.sh never sees this and its APK has no
 # dependency, no native library and no pairing screen.
@@ -43,6 +49,10 @@ hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", vers
 # Autostart screen walk + settled outcome. Gradle-only, like libadb-android:
 # build.sh compiles src/ and has no dependency resolution.
 blackview-autostart = { module = "io.github.mbanucu:blackview-autostart", version.ref = "blackview-autostart" }
+
+# The control surface's gate, token, reply and extras code. Gradle-only, like
+# blackview-autostart: build.sh compiles src/ and answers with a not-built error.
+android-control-surface = { module = "io.github.mbanucu:android-control-surface", version.ref = "android-control-surface" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
