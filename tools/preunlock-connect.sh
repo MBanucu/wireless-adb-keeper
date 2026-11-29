@@ -9,8 +9,8 @@
 #
 # This runs on the laptop, not in Termux: `adb mdns services` is unsupported in
 # common adb builds, so discovery uses avahi-browse, then adb-harness's
-# adb-connect (the shared helper in discover.sh), then the range scan from
-# scan_ports.py. The existing ~/.android/adbkey is the only credential; pair the
+# adb-connect (the shared helper in scripts/discover.sh), then the range scan
+# from scripts/scan_ports.py. The existing ~/.android/adbkey is the only credential; pair the
 # host with the phone once (see docs/preunlock-connect.md).
 #
 # Usage:
@@ -38,8 +38,8 @@
 set -u
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd) || exit 1
-# shellcheck source-path=SCRIPTDIR/.. source=discover.sh
-. "$ROOT/discover.sh" || exit 1
+# shellcheck source-path=SCRIPTDIR/.. source=scripts/discover.sh
+. "$ROOT/scripts/discover.sh" || exit 1
 
 MDNS_SECONDS=${MDNS_SECONDS:-3}
 EXPLICIT_HOST=${PREUNLOCK_HOST:-}
@@ -149,7 +149,7 @@ esac
     fail usage "--tcpip wants a port in 1-65535, got '$TCPIP_PORT'"
 
 # avahi-browse speaks parsable mDNS on the host; adb-harness is the shared
-# fallback, mirroring discover.sh's ADB_CONNECT resolution.
+# fallback, mirroring scripts/discover.sh's ADB_CONNECT resolution.
 avahi_browse_command() {
     if [ "${AVAHI_BROWSE+set}" = set ]; then
         case "${AVAHI_BROWSE:-}" in
@@ -309,7 +309,7 @@ if [ -z "$CONNECTED" ]; then
     done < <(avahi_candidates | keep_known)
 fi
 
-# 3. adb-harness's adb-connect, the same helper discover.sh uses.
+# 3. adb-harness's adb-connect, the same helper scripts/discover.sh uses.
 if [ -z "$CONNECTED" ]; then
     say "== looking for $(mdns_service) via adb-connect =="
     while read -r host port; do
@@ -325,7 +325,7 @@ if [ -z "$CONNECTED" ] && [ "$DO_SCAN" = 1 ] && [ -n "$hosts" ]; then
     for host in $hosts; do
         while read -r port; do
             attempt "$host" "$port" && break
-        done < <(python3 "$ROOT/scan_ports.py" "$PORT_START" "$PORT_END" "$host" |
+        done < <(python3 "$ROOT/scripts/scan_ports.py" "$PORT_START" "$PORT_END" "$host" |
             awk '{ for (i = 1; i <= NF; i++) print $i }')
         [ -n "$CONNECTED" ] && break
     done

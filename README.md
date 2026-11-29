@@ -48,23 +48,33 @@ Five minutes on a phone that is already reachable with `adb`:
 tools/termux-build.sh
 
 # 2. install it and grant the permissions it needs
-PHONE_SERIAL=192.168.77.232:5555 ./install.sh
+PHONE_SERIAL=192.168.77.232:5555 ./scripts/install.sh
 
 # 3. add the Wi-Fi network in the app, tap Save, then Connect now,
 #    and approve the "available networks" notification once
 # 4. confirm that the monitor and the fixed port are up
-./keeper.sh status
-./keeper.sh diag | grep -E 'pin.state|oem.autostart'
+./scripts/keeper.sh status
+./scripts/keeper.sh diag | grep -E 'pin.state|oem.autostart'
 ```
 
 On a DokeOS phone, also allow the app in **System Manager → App Management →
-Auto Start Management**; `./install.sh --autostart` drives that row for you.
+Auto Start Management**; `./scripts/install.sh --autostart` drives that row for you.
 
 With no laptop at all, stay inside Termux: `./build.sh` builds the dependency-free
-APK, `./pair-local.sh 123456` pairs Termux's adb the first time, and
-`./adb-keepalive.sh` keeps the connection. That APK keeps wireless debugging on
+APK, `./scripts/pair-local.sh 123456` pairs Termux's adb the first time, and
+`./scripts/adb-keepalive.sh` keeps the connection. That APK keeps wireless debugging on
 and opens the Wi-Fi panel, but leaves pinning 5555 and switching Wi-Fi on to
 Termux; see [Limits](docs/limits.md).
+
+## Scripts and entry points
+
+Runtime scripts live under [`scripts/`](scripts/README.md); that page is the
+"I want to … → run …" index. The old root names (`keeper.sh`,
+`adb-keepalive.sh`, `install.sh`, …) are **deprecated shims** for one release:
+each execs the file under `scripts/`, so an un-migrated Termux checkout and
+`~/.termux/boot/adb-keepalive` keep working after a `git pull`. Update the
+caller to `scripts/<name>`; the shims are removed in the release after next.
+`build.sh` stays at the root because it is the dependency-free bootstrap.
 
 ## Documentation
 
@@ -72,6 +82,7 @@ The README stays a front page. Everything else is one click away:
 
 | Page | Sections |
 | --- | --- |
+| [Scripts](scripts/README.md) | [entry points](scripts/README.md#entry-points), [overlaps](scripts/README.md#overlaps-and-which-one-wins), [deployment layouts](scripts/README.md#deployment-layouts) |
 | [Build](docs/build.md) | [the two builds](docs/build.md#the-two-builds), [bootstrap](docs/build.md#bootstrap-no-gradle), [Gradle](docs/build.md#canonical-gradle-build), [dependency policy](docs/build.md#dependency-policy), [probes and CI](docs/build.md#probes-and-ci), [pairing](docs/build.md#pairing), [pair from Termux](docs/build.md#pair-from-termux-no-laptop), [spike findings](docs/build.md#spike-findings) |
 | [Install](docs/install.md) | [the APK and the grants](docs/install.md#install), [the DokeOS autostart row](docs/install.md#the-dokeos-autostart-row), [the fixed port 5555](docs/install.md#fixed-port-5555) |
 | [Control](docs/control.md) | [control from adb](docs/control.md#control-from-adb), [profiles from the command line](docs/control.md#profiles-from-the-command-line), [control from Termux](docs/control.md#control-from-termux-no-adb), [the `RESULT` contract](docs/control.md#script-result-contract) |

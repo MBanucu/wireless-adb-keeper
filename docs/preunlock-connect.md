@@ -12,7 +12,7 @@ record can outlive the listener, so every candidate is proved before it is
 used.
 
 This script runs on the laptop. It must not be copied into Termux; the phone
-side has `pin-adb-port.sh`, which uses loopback.
+side has `scripts/pin-adb-port.sh`, which uses loopback.
 
 ## Usage
 
@@ -54,9 +54,9 @@ shell service while the transport is fine.
    host's adb often has no mDNS support (`unknown host service 'mdns:services'`),
    so a system browser is used instead of adb.
 3. The same advertisement through `adb-connect` from
-   `adb-harness[mdns]`, the helper `discover.sh` already uses. Install it with
+   `adb-harness[mdns]`, the helper `scripts/discover.sh` already uses. Install it with
    `bash tools/setup-adb-harness.sh` when the host has no avahi.
-4. The range scan from `scan_ports.py` (`PORT_START`–`PORT_END`, Linux's
+4. The range scan from `scripts/scan_ports.py` (`PORT_START`–`PORT_END`, Linux's
    ephemeral range by default) against the phone's address.
 
 Each candidate is first probed with a TCP connect and then attached with
@@ -69,7 +69,7 @@ retried, which is what a stale advertisement usually needs.
 - `adb` on the host and **the host's existing key already paired with the
   phone** (`~/.android/adbkey`, normally). The script creates no key and asks
   for no code: pairing is a one-time `adb pair` step done from the host, or
-  `pair-local.sh` from Termux.
+  `scripts/pair-local.sh` from Termux.
 - Wireless debugging is on: adbd only listens while Wi-Fi is connected.
 - Optional: `avahi-utils` (`avahi-browse`) or `adb-harness[mdns]`
   (`bash tools/setup-adb-harness.sh`).

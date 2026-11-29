@@ -33,15 +33,16 @@ say which is which:
 | `DiagProbe.java` | Fake passphrase, token and pairing code through the real journal append path; fails if a canary reaches the file | host · `./gradlew probe` |
 | `TokenProbe.java` | `ControlToken` round-trip | host · `./gradlew probeToken` |
 | `ResultProbe.java` | `TermuxResult` formatting | host · `./gradlew probeResult` |
-| `result-contract.sh` | The scripts' final `RESULT` line and their exit codes, against a fake adb | host · `bash tools/result-contract.sh` |
+| `result-contract.sh` | The scripts' final `RESULT` line and their exit codes, against a fake adb, plus the `scripts/` layout and shim checks | host · `bash tools/result-contract.sh` |
+| `scripts-layout-test.sh` | Every moved runtime script exists and is executable; every root shim is deprecated and reaches its target; no shell file or doc calls a root path as an entry point | host |
 | `build-tooling-test.sh` | The wrapper hash guard and the Termux wrapper's environment handling; no SDK, Gradle or network | host · `./gradlew probeBuildTooling` |
 | `device-tooling-test.sh` | `tests/device.sh` and `tests/device/lib.sh` with a stateful fake adb, a fake `capture` and fake artifacts | host |
-| `pair-local-test.sh` | `pair-local.sh` with a fake adb and a fake mDNS helper | host |
+| `pair-local-test.sh` | `scripts/pair-local.sh` with a fake adb and a fake mDNS helper | host |
 | `preunlock-connect-test.sh` | `preunlock-connect.sh` without a phone, a reboot or a network | host |
 | `reboot-verdict-test.sh` | `reboot-verdict.sh` against a snapshot and journal fixture | host |
 | `check-wrapper.sh` | The Gradle wrapper a checkout ships: URL, hash format, wrapper JAR (`--online` also fetches it) | host · CI |
 | `check-adb-harness.sh` | Discovery still comes from the pinned `adb-harness`, not a forked copy (#68) | host · CI |
-| `setup-adb-harness.sh` | Creates the pinned `adb-harness` venv that `discover.sh` prefers | host |
+| `setup-adb-harness.sh` | Creates the pinned `adb-harness` venv that `scripts/discover.sh` prefers | host |
 | `vendor-libadb.sh` | Copies `libadb-android` and spake2 from the Gradle cache into `gradle/vendor/` | host + warm Gradle cache |
 | `termux-build.sh` | One-command Gradle build: finds the SDK, runs the checks, builds debug | phone or host |
 | `preunlock-connect.sh` | Attaches this host to adbd while the phone is still locked | host + phone |
@@ -145,11 +146,11 @@ bash tools/setup-adb-harness.sh   # creates tools/.venv
 bash tools/check-adb-harness.sh   # policy: no zeroconf outside the dependency
 ```
 
-`discover.sh` finds `tools/.venv/bin/adb-connect` first, then `adb-connect` on
+`scripts/discover.sh` finds `tools/.venv/bin/adb-connect` first, then `adb-connect` on
 `PATH`; `ADB_CONNECT` overrides both and an empty value disables mDNS (used by
 `tools/result-contract.sh`). `tools/pair-local-test.sh` fakes `adb-connect` so
 the pairing flow still runs with no phone, network or zeroconf install. The
-loopback/TCP-table fallback remains in `scan_ports.py`/`discover.sh` until
+loopback/TCP-table fallback remains in `scripts/scan_ports.py`/`scripts/discover.sh` until
 adb-harness grows that path.
 
 ## Writing a suite
@@ -219,7 +220,7 @@ the pre-migration shape on a plain JVM.
 
 ## The device suite
 
-`tests/device.sh` drives the installed app through `keeper.sh` on the phone:
+`tests/device.sh` drives the installed app through `scripts/keeper.sh` on the phone:
 the Status page, the journal, redaction, permissions, recovery after a
 force-stop, error replies, the 200-event ring, and a timed adb reachability
 check. It is deliberately not in CI. A missing phone is a skip, never a pass.
@@ -261,7 +262,7 @@ batches, followed by one sequential write to make the newest event
 
 ### The three tiers
 
-1. **Default — adb, bash and coreutils.** The suites use `keeper.sh` and
+1. **Default — adb, bash and coreutils.** The suites use `scripts/keeper.sh` and
    `run-as` for the journal and prefs; the semantic-UI helpers use
    `uiautomator dump` for text. A failing check writes the failing command,
    expected value, actual value, the journal tail, a `uiautomator` dump and a
@@ -433,8 +434,8 @@ anything. Snapshot by hand first (mode, SSID, permission) and restore it
 afterwards. The useful primitives are:
 
 ```bash
-./keeper.sh status
-./keeper.sh diag
+./scripts/keeper.sh status
+./scripts/keeper.sh diag
 adb shell run-as io.github.mbanucu.wirelessadbkeeper \
     cat /data/user_de/0/io.github.mbanucu.wirelessadbkeeper/files/diagnostics/events.log
 adb shell run-as io.github.mbanucu.wirelessadbkeeper cat shared_prefs/local_wifi.xml

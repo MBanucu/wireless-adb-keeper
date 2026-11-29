@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Check pair-local.sh with a fake adb and a fake mDNS helper.
+# Check scripts/pair-local.sh with a fake adb and a fake mDNS helper.
 #
 # No device, no pairing and no network: the fake adb answers `pair`, `connect`,
 # `devices` and `shell id` from files in a state directory, and the fake
@@ -11,9 +11,9 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/pair-local.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-mkdir -p "$WORK/bin" "$WORK/repo" "$WORK/state"
+mkdir -p "$WORK/bin" "$WORK/repo/scripts" "$WORK/state"
 for f in pair-local.sh discover.sh scan_ports.py; do
-    cp "$ROOT/$f" "$WORK/repo/$f" || exit 1
+    cp "$ROOT/scripts/$f" "$WORK/repo/scripts/$f" || exit 1
 done
 
 # The fake adb-connect stands in for adb-harness on PATH, so discovery finds
@@ -140,7 +140,7 @@ run_case() {
     local name="$1" want="$2" text="$3" out code
     shift 3
     out=$(cd "$WORK/repo" && env PATH="$WORK/bin:$PATH" FAKE_STATE="$WORK/state" \
-        "${EXTRA_ENV[@]}" timeout 60 bash ./pair-local.sh "$@" 2>&1)
+        "${EXTRA_ENV[@]}" timeout 60 bash ./scripts/pair-local.sh "$@" 2>&1)
     code=$?
     LAST_OUT=$out
     if [ "$code" -eq "$want" ] && printf '%s\n' "$out" | grep -qiF -- "$text"; then
@@ -164,8 +164,8 @@ syntax() {
     fi
 }
 
-syntax pair-local.sh
-syntax discover.sh
+syntax scripts/pair-local.sh
+syntax scripts/discover.sh
 
 # 1. Success: mDNS gives both ports, adb pairs, connects and answers as shell.
 state

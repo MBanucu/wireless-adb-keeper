@@ -69,8 +69,8 @@ fields around it.
 | `dev_settings` | the `development_settings_enabled` global setting |
 | `wifi_connected` | whether any Wi-Fi transport is connected |
 | `port_5555` | the fixed-port probe state, including the last script result |
-| `pin_result` | the last `pin-adb-port.sh` RESULT line, or `none` |
-| `wifi_result` | the last `wifi-on.sh` RESULT line when Termux took the fallback, or `none` |
+| `pin_result` | the last `scripts/pin-adb-port.sh` RESULT line, or `none` |
+| `wifi_result` | the last `scripts/wifi-on.sh` RESULT line when Termux took the fallback, or `none` |
 | `wifi_client` | the last client that took a Wi-Fi-on request: `none`, `Wi-FiManager`, `app_tls`, `termux` or `panel` |
 | `last_result` | the last local-only state detail, naming the profile as `local link: <ssid> (<id>)`, or `suggestion <id>: <status>` per profile in auto mode |
 | `wifi_mode` | the saved mode's boot stage: `applied (user unlocked)`, `not applied (waiting for unlock)`, or `not applied (service stopped)` |
@@ -151,7 +151,7 @@ the other:
 
 | Gate | Where | What it decides | How to verify |
 |---|---|---|---|
-| DokeOS Auto Start Management | **System Manager → App Management → Auto Start Management**, the app's row | whether the package may receive `LOCKED_BOOT_COMPLETED`/`BOOT_COMPLETED` at boot at all | `./keeper.sh diag \| grep oem.autostart` and the first `boot.received` line says `before unlock` |
+| DokeOS Auto Start Management | **System Manager → App Management → Auto Start Management**, the app's row | whether the package may receive `LOCKED_BOOT_COMPLETED`/`BOOT_COMPLETED` at boot at all | `./scripts/keeper.sh diag \| grep oem.autostart` and the first `boot.received` line says `before unlock` |
 | Doze / battery exemption | **Settings → Apps → Wireless ADB Keeper → Battery → Unrestricted** (or `adb shell cmd deviceidle whitelist +io.github.mbanucu.wirelessadbkeeper`) | whether the monitor is kept alive after boot | `adb shell dumpsys deviceidle whitelist \| grep io.github.mbanucu.wirelessadbkeeper` |
 
 With the autostart row off, the vendor leaves the package `stopped=true` at boot
@@ -175,7 +175,7 @@ The journal can outlive a reboot, so only lines at/after the current boot's
 wall-clock start count; a previous boot's `before unlock` line cannot make this
 boot look allowed. "Unknown" is deliberate: the app never reports `allowed`
 from the absence of a block, and a short after-unlock start can simply be an
-early unlock. `autostart-allow.sh --check "Wireless ADB Keeper"` reads the
+early unlock. `scripts/autostart-allow.sh --check "Wireless ADB Keeper"` reads the
 screen itself on an unlocked phone; that is the only path that reports what the
 vendor list says, and it is not on the app's snapshot.
 
@@ -283,12 +283,12 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `pin.state` | info | the 5555 probe is listening (the state includes a fresh script result) |
 | `pin.wait_for_wifi` | info | a service started before unlock has no Wi-Fi network yet; the first pin attempt waits for `ConnectivityManager` |
 | `pin.blocked_locked` | info | the 5555 probe is closed, user 0 is locked, and the in-app TLS pin did not take; Termux is not asked until `ACTION_USER_UNLOCKED` because its home is credential-encrypted |
-| `pin.result` | info | Termux returned a successful `pin-adb-port.sh` result |
+| `pin.result` | info | Termux returned a successful `scripts/pin-adb-port.sh` result |
 | `pin.termux_missing` | warn | Termux is not installed; install it from F-Droid and set `allow-external-apps=true` |
 | `pin.external_apps` | warn | Termux refused `RUN_COMMAND` because `allow-external-apps` is off; set it in `~/.termux/termux.properties` |
 | `pin.no_permission` | warn | `com.termux.permission.RUN_COMMAND` is not granted; the detail carries the `pm grant` line |
 | `pin.run_refused` | warn | the `RunCommandService` start was refused (background start, `allow-external-apps`, or grant) |
-| `pin.script_failed` | warn | `pin-adb-port.sh` exited non-zero or printed an `error=` RESULT line |
+| `pin.script_failed` | warn | `scripts/pin-adb-port.sh` exited non-zero or printed an `error=` RESULT line |
 | `pin.no_result` | warn | Termux returned a bundle with no `RESULT` line |
 | `pin.port_closed` | warn | the script reported success, but `127.0.0.1:5555` still does not answer |
 | `pin.waiting` | info | a transport was asked to pin and the port or result is still pending |
@@ -297,7 +297,7 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `pin.tls_untrusted` | warn | adbd does not trust the app key; pair again before relying on the in-app pin |
 | `pin.tls_failed` | warn | the in-app TLS transport could not discover, connect, or send `tcpip`; Termux fallback remains |
 | `pin.fallback` | warn | Termux predates result reporting, so the port probe is the only evidence |
-| `script.result` | info/warn | a non-pin Termux script result (`wifi-on.sh`), with exit code and stderr |
+| `script.result` | info/warn | a non-pin Termux script result (`scripts/wifi-on.sh`), with exit code and stderr |
 | `script.no_result` | warn | Termux sent no result bundle at all |
 | `wifi.suggest.no_service` | warn | `WifiManager` is unavailable (`-1`) |
 | `wifi.suggest.decrypt_failed` | warn | a profile's stored passphrase cannot be decrypted; the detail names its id; save it again (`-2`) |
@@ -313,7 +313,7 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `wifi.on.run_refused` | warn | the Wi-Fi-on `RUN_COMMAND` was refused; set `allow-external-apps=true` and check the grant |
 | `wifi.tls_ok` | info | the in-app TLS client sent `shell:svc wifi enable` over the app's trusted key; `wifi_client=app_tls` |
 | `wifi.manager_ok` | info | Android 9 or older accepted `setWifiEnabled(true)`; `wifi_client=Wi-FiManager` |
-| `wifi.termux_asked` | info | the app asked Termux to run `wifi-on.sh`; `wifi_client=termux` |
+| `wifi.termux_asked` | info | the app asked Termux to run `scripts/wifi-on.sh`; `wifi_client=termux` |
 | `wifi.tls_timeout` | warn | the in-app TLS Wi-Fi-on did not finish inside its bound; Termux remains the fallback |
 | `wifi.tls_untrusted` | warn | adbd does not trust the app key for the Wi-Fi-on shell; pair again or Termux takes the fallback |
 | `wifi.tls_failed` | warn | the in-app TLS Wi-Fi-on could not discover, connect or run the shell; Termux remains the fallback |
@@ -323,7 +323,7 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `profile.added` | info | `save` created a profile; the detail carries its id and SSID |
 | `profile.updated` | info | a profile was saved, renamed or moved in the try order |
 | `profile.removed` | info | `profile-rm` deleted a profile, its ciphertext and applied record |
-| `profile.unknown` | warn | the id is not in the list; run `./keeper.sh profiles` and use the `id=...` it lists |
+| `profile.unknown` | warn | the id is not in the list; run `./scripts/keeper.sh profiles` and use the `id=...` it lists |
 | `profile.priority.invalid` | warn | the priority is not a number in `1..profiles`; the detail carries the current range |
 | `local.unsupported` | warn | local-only mode needs Android 10 or newer |
 | `local.no_permission` | warn | `ACCESS_FINE_LOCATION` is missing; the detail carries the `pm grant` line |
