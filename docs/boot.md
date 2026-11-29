@@ -81,8 +81,10 @@ arrived only **after unlock** and the process started at least 120 s after boot
 never a claim that the row is on. The app does not read the vendor list; the
 signature permission is not available to it. To read what the screen shows, run
 `./scripts/keeper.sh autostart` (it reports `before=`/`after=` and switches the row on
-if it was off), or `./scripts/autostart-allow.sh --check "Wireless ADB Keeper"` for a
-read-only second opinion on an unlocked phone.
+if it was off), or `~/blackview-autostart/autostart-allow.sh --check "Wireless ADB Keeper"`
+for a read-only second opinion on an unlocked phone. That CLI is the one pinned
+to the `blackview-autostart` v0.2.0 release; [Install](install.md#the-dokeos-autostart-row)
+has the download and SHA-256.
 
 ### Connect before unlock (host)
 

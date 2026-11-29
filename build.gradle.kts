@@ -1,8 +1,8 @@
 // The Gradle view of this app. Gradle is the canonical build: it adds
-// src-pairing and libadb-android to the same src/ and the same root
-// AndroidManifest.xml. build.sh remains the dependency-free bootstrap for a
-// phone with no network and no Gradle. docs/termux-build.md records the
-// contract between them.
+// src-pairing, src-autostart, libadb-android and blackview-autostart to the
+// same src/ and the same root AndroidManifest.xml. build.sh remains the
+// dependency-free bootstrap for a phone with no network and no Gradle.
+// docs/termux-build.md records the contract between them.
 //
 // The sources and the manifest stay where they are. The root AndroidManifest.xml
 // is canonical because build.sh feeds it to aapt directly; AGP 9 owns the
@@ -326,14 +326,17 @@ abstract class CheckBuildEnv : DefaultTask() {
 }
 
 /**
- * The dependency policy is more than a version string: libadb-android must
- * have a SHA-256 in the verification metadata, so a re-published JitPack
- * artifact cannot enter a build unnoticed. tools/vendor-libadb.sh uses the
- * same checksums for a controlled mirror.
+ * The dependency policy is more than a version string: each runtime dependency
+ * must have a SHA-256 in the verification metadata, so a re-published JitPack
+ * or Maven Central artifact cannot enter a build unnoticed. tools/vendor-libadb.sh
+ * uses the same checksums for libadb's controlled mirror.
  */
 abstract class CheckDependencyPolicy : DefaultTask() {
     @get:Input
     abstract val libadbVersion: Property<String>
+
+    @get:Input
+    abstract val blackviewAutostartVersion: Property<String>
 
     @get:Input
     abstract val generatingMetadata: Property<Boolean>
@@ -360,19 +363,28 @@ abstract class CheckDependencyPolicy : DefaultTask() {
             )
         }
         val text = metadata.readText()
-        val version = libadbVersion.get()
-        val component = "group=\"com.github.MuntashirAkon\" name=\"libadb-android\" version=\"$version\""
-        if (!text.contains(component)) {
-            throw GradleException(
-                "${metadata} has no component entry for libadb-android $version. " +
-                    "Regenerate it after a version bump, and record why in gradle/libs.versions.toml."
-            )
+        val dependencies = listOf(
+            Triple("com.github.MuntashirAkon", "libadb-android", libadbVersion.get()),
+            Triple("io.github.mbanucu", "blackview-autostart", blackviewAutostartVersion.get()),
+        )
+        for ((group, name, version) in dependencies) {
+            val component = "group=\"$group\" name=\"$name\" version=\"$version\""
+            if (!text.contains(component)) {
+                throw GradleException(
+                    "${metadata} has no component entry for $name $version. " +
+                        "Regenerate it after a version bump, and record why in " +
+                        "gradle/libs.versions.toml."
+                )
+            }
+            val artifact = "$name-$version.aar"
+            if (!text.contains(artifact)) {
+                throw GradleException("${metadata} has no checksum for $artifact")
+            }
         }
-        val artifact = "libadb-android-$version.aar"
-        if (!text.contains(artifact)) {
-            throw GradleException("${metadata} has no checksum for $artifact")
-        }
-        logger.lifecycle("dependency policy: libadb-android $version has a verification checksum")
+        logger.lifecycle(
+            "dependency policy: libadb-android ${libadbVersion.get()} and " +
+                "blackview-autostart ${blackviewAutostartVersion.get()} have verification checksums"
+        )
     }
 }
 
@@ -407,8 +419,9 @@ val checkBuildEnv = tasks.register<CheckBuildEnv>("checkBuildEnv") {
 
 val checkDependencyPolicy = tasks.register<CheckDependencyPolicy>("checkDependencyPolicy") {
     group = "verification"
-    description = "Checks libadb-android has a checksum in gradle/verification-metadata.xml."
+    description = "Checks each runtime dependency has a checksum in gradle/verification-metadata.xml."
     libadbVersion.set(libs.versions.libadb)
+    blackviewAutostartVersion.set(libs.versions.blackview.autostart)
     generatingMetadata.set(gradle.startParameter.writeDependencyVerifications.isNotEmpty())
     verificationMetadata.from(layout.projectDirectory.file("gradle/verification-metadata.xml"))
 }
@@ -429,12 +442,10 @@ android {
 
     sourceSets["main"].apply {
         manifest.srcFile(stagedManifest)
-        // `src-pairing` needs libadb-android, so it is not part of the
-        // dependency-free build.sh APK; it only joins the Gradle sources.
-        java.directories.addAll(listOf("src", "src-pairing"))
-        // res/ is only the accessibility service metadata; build.sh passes the
-        // same directory to aapt as -S res.
-        res.directories.add("res")
+        // `src-pairing` needs libadb-android, and `src-autostart` needs
+        // blackview-autostart. Neither is part of the dependency-free build.sh
+        // APK; they only join the Gradle sources.
+        java.directories.addAll(listOf("src", "src-pairing", "src-autostart"))
     }
 
     compileOptions {
@@ -459,14 +470,22 @@ android {
     }
 }
 
-// Pairing (SPAKE2 + TLS) is the one thing not worth re-implementing, and it is
-// the only runtime dependency. It is confined to src-pairing and never reaches
-// build.sh, whose APK keeps the Termux path and needs no dependency step. The
-// coordinate and version live in gradle/libs.versions.toml.
+// Pairing (SPAKE2 + TLS) is the one thing not worth re-implementing, and
+// blackview-autostart owns the DokeOS screen walk. Both are Gradle-only: they
+// are confined to src-pairing/ and src-autostart/ and never reach build.sh,
+// whose APK keeps the Termux path and needs no dependency step. The coordinates
+// and versions live in gradle/libs.versions.toml.
 dependencies {
     implementation(libs.libadb.android)
     // Only used to allow libadb's Conscrypt TLS exporter on Android 9+.
     implementation(libs.hiddenapibypass)
+    // The accessibility service, row walk and synchronous outcome reply.
+    // The published POM lists kotlin-stdlib, but the AAR is pure Java (no
+    // kotlin.* class or metadata inside classes.jar); the dependency is an
+    // artifact of the library's build script, so it is not put in the APK.
+    implementation(libs.blackview.autostart) {
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
 }
 
 tasks.named("preBuild") {

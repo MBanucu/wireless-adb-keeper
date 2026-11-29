@@ -14,8 +14,9 @@ fi
 # AGP at Termux's bionic aapt2, and then runs the wrapper. Nothing here writes
 # local.properties: a fresh checkout needs no manual edit.
 #
-# Gradle is the canonical, feature-complete build (src-pairing + libadb). The
-# dependency-free bootstrap is ./build.sh, which needs no SDK configuration.
+# Gradle is the canonical, feature-complete build (src-pairing + libadb,
+# src-autostart + blackview-autostart). The dependency-free bootstrap is
+# ./build.sh, which needs no SDK configuration.
 #
 # Usage:
 #   tools/termux-build.sh                     # checkBuildEnv + assembleDebug
@@ -46,8 +47,9 @@ One-command Gradle build for Termux (and any other host).
   GRADLE=gradle tools/termux-build.sh       # use the packaged Gradle
   AAPT2=$PREFIX/bin/aapt2 tools/termux-build.sh
 
-Gradle is the canonical, feature-complete build (src-pairing + libadb). The
-dependency-free bootstrap is ./build.sh, which needs no SDK configuration.
+Gradle is the canonical, feature-complete build (src-pairing + libadb,
+src-autostart + blackview-autostart). The dependency-free bootstrap is
+./build.sh, which needs no SDK configuration.
 USAGE
 }
 

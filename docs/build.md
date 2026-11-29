@@ -14,8 +14,8 @@ There are two builds, and the difference is a contract, not an accident:
 
 | build | command | APK | feature set | needs |
 | --- | --- | --- | --- | --- |
-| **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path **and** pairing (`src-pairing`, `libadb-android`) | JDK 17+, Android SDK 35, Termux `aapt2` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only: no dependency, no native library, no pairing | the vendored `third_party/termux-apkbuild`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
+| **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path, pairing (`src-pairing`, `libadb-android`) and in-app DokeOS autostart (`src-autostart`, `blackview-autostart`) | JDK 17+, Android SDK 35, Termux `aapt2` |
+| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only: no dependency, no native library, no pairing, no in-app autostart | the vendored `third_party/termux-apkbuild`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
 
 Gradle is canonical because it is the complete app. `build.sh` remains the
 dependency-free bootstrap: it must keep working with no network, no Gradle and
@@ -33,7 +33,7 @@ records the full contract and the measured builds.
 
 `build.sh` is a thin wrapper around `third_party/termux-apkbuild`, vendored
 verbatim and pinned at v1.2.1 by `VERSION` and `SHA256SUMS`. The wrapper keeps
-only this repository's inputs: `src/` and `res/`, Java 8, and the root
+only this repository's inputs: `src/`, Java 8, and the root
 `debug.keystore`. It creates that keystore on first run and signs `wifidebug.apk`;
 signing goes through the tool's `KEYSTORE`/`KEYSTORE_PASSWORD`/`KEY_ALIAS`/
 `KEY_PASSWORD` variables, and the verifier is the same `apksigner` the build
@@ -41,6 +41,15 @@ used (`"$apkbuild" tool apksigner`). The manifest is also the source of the
 minSdk: the wrapper does not pass `--min-sdk`, so the tool reads
 `android:minSdkVersion` from it instead of hardcoding an API level, and a
 `minSdk` bump cannot leave the dex behind.
+
+This build has no dependency resolution at all. It therefore cannot resolve
+`libadb-android` or `blackview-autostart`; it compiles `src/` only, so there is
+no pairing screen and **no in-app DokeOS autostart grant**. That is deliberate
+(#113): the alternative is a second copy of the screen walk, which is the
+duplication the library exists to remove. The control call answers explicitly
+that autostart is not built into this APK, and `scripts/install.sh --autostart`
+falls back to the pinned CLI. [Install](install.md#the-dokeos-autostart-row)
+describes the fallback; [Limits](limits.md) lists the reduced feature set.
 
 To re-vendor, check out the tag next to this checkout and copy over the pinned
 files:
@@ -79,9 +88,10 @@ export ANDROID_HOME="$HOME/android-sdk"
 ```
 
 It builds the same `src/` and the same root `AndroidManifest.xml`, which stays
-canonical for `build.sh`, plus the dependency-using `src-pairing/` (see
-[Pairing](#pairing)). The package name, `versionCode`, `versionName`, `minSdk`
-and `targetSdk` are read from that manifest, so the two builds cannot disagree.
+canonical for `build.sh`, plus the dependency-using `src-pairing/` and
+`src-autostart/` (see [Pairing](#pairing) and [Autostart](#autostart)). The
+package name, `versionCode`, `versionName`, `minSdk` and `targetSdk` are read
+from that manifest, so the two builds cannot disagree.
 Gradle stages a copy under `build-gradle/` with the attributes AGP owns removed;
 the staging is a DOM transformation, and `checkStagedManifest` fails the build if
 the result loses an activity, a permission or the control provider. Output goes
@@ -93,30 +103,36 @@ cannot update the other.
 
 ### Dependency policy
 
-`gradle/libs.versions.toml` owns AGP, `compileSdk` and `libadb-android`; the
-version is no longer a string in `build.gradle.kts`. The dependency is a
-JitPack artifact, so the build pins it twice:
+`gradle/libs.versions.toml` owns AGP, `compileSdk`, `libadb-android` and
+`blackview-autostart`; no version is a string in `build.gradle.kts`.
+`blackview-autostart` comes from Maven Central; `libadb-android` is a JitPack
+artifact, so the build pins each one twice:
 
 - `gradle/verification-metadata.xml` carries a SHA-256 for every artifact,
-  including `libadb-android` and its `spake2` transitive. A re-published JitPack
-  artifact fails the build instead of entering it unnoticed.
+  including `libadb-android`, its `spake2` transitive and
+  `blackview-autostart`. A re-published artifact fails the build instead of
+  entering it unnoticed; `checkDependencyPolicy` fails if either version loses
+  its component or AAR checksum.
 - `gradle/vendor/` is a committed, project-controlled Maven repository holding
-  both modules. `settings.gradle.kts` resolves it first, so a fresh checkout
-  needs no JitPack; `tools/vendor-libadb.sh` (re)creates it and refuses bytes
-  that do not match the verification metadata.
+  both libadb modules. `settings.gradle.kts` resolves it first, so a fresh
+  checkout needs no JitPack; `tools/vendor-libadb.sh` (re)creates it and refuses
+  bytes that do not match the verification metadata. `blackview-autostart`
+  resolves from Maven Central (or the Gradle cache offline), not from the
+  vendor tree.
 
 ```bash
-./gradlew checkDependencyPolicy    # the version has a checksum entry
+./gradlew checkDependencyPolicy    # each version has a checksum entry
 tools/vendor-libadb.sh --check     # verify the committed vendor tree
 ```
 
-JitPack is only the upstream source now: it is contacted when the catalog asks
-for a version the vendor tree does not have. If it is unavailable, the fallbacks
-are, in order: the committed vendor tree, the Gradle cache, a controlled mirror
-serving the same coordinates, or the dependency-free `build.sh` APK (pairing
-excluded). [`termux-build.md`](termux-build.md#dependencies) has the
-exact commands and the mirror procedure. Offline builds are unchanged:
-`--offline` still resolves from the Gradle cache, and the wrapper checksum is in
+JitPack is only libadb's upstream source now: it is contacted when the catalog
+asks for a version the vendor tree does not have. If Maven Central or JitPack is
+unavailable, the fallbacks are, in order: the committed vendor tree, the Gradle
+cache, a controlled mirror serving the same coordinates, or the dependency-free
+`build.sh` APK (pairing and in-app autostart excluded).
+[`termux-build.md`](termux-build.md#dependencies) has the exact commands and the
+mirror procedure. Offline builds are unchanged: `--offline` still resolves from
+the Gradle cache, and the wrapper checksum is in
 `gradle/wrapper/gradle-wrapper.properties`.
 
 ### Probes and CI
@@ -163,13 +179,13 @@ runner labelled `self-hosted, termux` is registered. See
 
 ### Pairing
 
-Wireless-debugging pairing is the only thing in the app that needs a library.
-It is SPAKE2 plus a certificate exchange, so it uses `libadb-android` and lives
-in `src-pairing/`, a source directory only the canonical Gradle build compiles.
-`build.sh` still sees `src/` alone: its APK has no dependency, no native library,
-and no pairing screen. The extra `<activity>` for the pairing screen is added to
-the staged manifest by a DOM transformation, not to the canonical manifest, and
-`checkStagedManifest` verifies it is there.
+Wireless-debugging pairing is one of the two things in the app that needs a
+library. It is SPAKE2 plus a certificate exchange, so it uses `libadb-android`
+and lives in `src-pairing/`, a source directory only the canonical Gradle build
+compiles. `build.sh` still sees `src/` alone: its APK has no dependency, no
+native library, and no pairing screen. The extra `<activity>` for the pairing
+screen is added to the staged manifest by a DOM transformation, not to the
+canonical manifest, and `checkStagedManifest` verifies it is there.
 
 The one-time setup, for the canonical Gradle build only. In Developer options,
 open **Wireless debugging** → **Pair device with pairing code** and leave that
@@ -218,6 +234,34 @@ device-protected storage (built as DER by hand, so `src/` needs no BouncyCastle;
 then opens `shell:id` over the trusted TLS port — that, not the key file, is the
 proof: adbd only answers a key it has stored, and `/data/misc/adb/adb_keys` is
 unreadable to this app anyway.
+
+### Autostart
+
+The DokeOS autostart screen walk is the other dependency. It is
+`io.github.mbanucu:blackview-autostart:0.2.0` from Maven Central, pinned in
+`gradle/libs.versions.toml` and checked in `gradle/verification-metadata.xml`.
+The AAR contributes its accessibility service, command receiver, boot recorder
+and `res/xml/accessibility`; app policy lives in `src-autostart/`, which only the
+Gradle build compiles. Its published POM lists `kotlin-stdlib`, but the AAR is
+pure Java (no Kotlin class or metadata), so the dependency is excluded instead
+of growing the APK:
+
+| file | build | what it owns |
+| --- | --- | --- |
+| `src/.../AutostartBridge.java` | both | the seam; the bootstrap compiles this and no library |
+| `src/.../AutostartReply.java` | both | this app's failure wording, testable without Android |
+| `src-autostart/.../AutostartGrants.java` | Gradle only | service enablement, label, `BlackviewAutostart.apply()`, `AutostartOutcome` mapping |
+
+The bridge uses one `Class.forName` because `build.sh` and `tests/unit.sh`
+compile `src/` with javac and no dependency resolution. It is not a second
+walker: the Gradle build compiles `src-autostart/` against the real API, so a
+signature change fails javac, while the bootstrap APK answers
+`error=autostart is not built into this APK ...` instead of crashing.
+
+The adb CLI is not vendored. `scripts/install.sh --autostart` downloads the
+`autostart-allow.sh` attached to the **v0.2.0** release and verifies its
+SHA-256; [Install](install.md#the-dokeos-autostart-row) has the standalone
+commands.
 
 ### Pair from Termux, no laptop
 

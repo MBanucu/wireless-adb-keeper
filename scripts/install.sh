@@ -23,10 +23,13 @@
 # DokeOS adds a second prerequisite that no grant can satisfy: the vendor
 # autostart list decides whether the package may receive boot broadcasts at all.
 # The install always prints the screen; --autostart drives it, and only on a
-# phone that is already unlocked. It does so with the app's own accessibility
-# service (one settings write, then `content call --method autostart`, well
-# under a second), and falls back to autostart-allow.sh, which walks the same
-# screen with uiautomator at about two seconds per dump.
+# phone that is already unlocked. The canonical Gradle APK does so with the
+# accessibility service from io.github.mbanucu:blackview-autostart 0.2.0 (one
+# settings write, then `content call --method autostart`, well under a second),
+# and falls back to the pinned autostart-allow.sh from that release, which walks
+# the same screen with uiautomator at about two seconds per dump. The
+# dependency-free bootstrap APK has no AAR, so it goes straight to the CLI; the
+# control call says so explicitly rather than failing silently.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -36,6 +39,10 @@ SERIAL=${PHONE_SERIAL:-}
 PKG=io.github.mbanucu.wirelessadbkeeper
 LABEL="Wireless ADB Keeper"
 MANAGER=com.blackview.systemmanager
+AUTOSTART_SERVICE="$PKG/io.github.mbanucu.blackviewautostart.AutostartService"
+AUTOSTART_CLI_VERSION=v0.2.0
+AUTOSTART_CLI_URL="https://github.com/MBanucu/blackview-autostart/releases/download/$AUTOSTART_CLI_VERSION/autostart-allow.sh"
+AUTOSTART_CLI_SHA256=e314803c75af56be1566528c2e4e709717b52dff03b9a6a347031d6a9055c391
 
 usage() {
     cat <<'USAGE'
@@ -91,12 +98,12 @@ d() { adb -s "$SERIAL" "$@"; }
 
 d install -r -d "$APK" || exit 1
 
-# Enables the keeper's own AutostartAccess service, keeping whatever else the
-# user already had enabled. This is the one grant the app cannot always make
-# for itself: it holds WRITE_SECURE_SETTINGS only because of the pm grant above,
+# Enables the library's AutostartService, keeping whatever else the user
+# already had enabled. This is the one grant the app cannot always make for
+# itself: it holds WRITE_SECURE_SETTINGS only because of the pm grant above,
 # and the accessibility manager may still refuse the write.
 enable_autostart_service() {
-    local component="$PKG/io.github.mbanucu.wirelessadbkeeper.AutostartAccess"
+    local component="$AUTOSTART_SERVICE"
     local current
     current=$(d shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')
     case ":$current:" in
@@ -113,6 +120,60 @@ enable_autostart_service() {
     esac
     d shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || return 1
     return 0
+}
+
+# The canonical APK merges the AAR's service into the app; the dependency-free
+# bootstrap has no dependency and therefore no in-app autostart. Ask the
+# installed package instead of guessing from the filename.
+has_in_app_autostart() {
+    d shell dumpsys package "$PKG" 2>/dev/null | grep -q 'blackviewautostart.AutostartService'
+}
+
+# The local CLI was deleted in #113. The fallback is the script attached to the
+# blackview-autostart v0.2.0 release, checked against its published SHA-256.
+fetch_pinned_autostart_cli() {
+    local dest=$1 got
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$AUTOSTART_CLI_URL" -o "$dest" || return 1
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$dest" "$AUTOSTART_CLI_URL" || return 1
+    else
+        echo "  need curl or wget to fetch the pinned autostart CLI" >&2
+        return 1
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        got=$(sha256sum "$dest" | awk '{print $1}')
+    else
+        got=$(shasum -a 256 "$dest" | awk '{print $1}')
+    fi
+    if [ "$got" != "$AUTOSTART_CLI_SHA256" ]; then
+        echo "  pinned autostart CLI checksum mismatch: expected $AUTOSTART_CLI_SHA256, got $got" >&2
+        return 1
+    fi
+    chmod +x "$dest"
+}
+
+# AUTOSTART_CLI names a previously downloaded copy; otherwise fetch the pinned
+# release into a temp file. The same --check/--off/--list flags as before.
+run_pinned_autostart_cli() {
+    local cli=${AUTOSTART_CLI:-}
+    local temporary=""
+    if [ -z "$cli" ]; then
+        temporary=$(mktemp "${TMPDIR:-/data/data/com.termux/files/usr/tmp}/autostart-allow.XXXXXX" 2>/dev/null) \
+            || temporary=$(mktemp) \
+            || { echo "  cannot create a temporary file; set TMPDIR" >&2; return 1; }
+        cli=$temporary
+        if ! fetch_pinned_autostart_cli "$cli"; then
+            echo "  download it yourself: $AUTOSTART_CLI_URL" >&2
+            echo "  sha256: $AUTOSTART_CLI_SHA256" >&2
+            rm -f "$temporary"
+            return 1
+        fi
+    fi
+    "$cli" --serial "$SERIAL" "$LABEL"
+    local status=$?
+    [ -z "$temporary" ] || rm -f "$temporary"
+    return "$status"
 }
 
 # Every grant here is one the app cannot obtain on its own: three are
@@ -149,28 +210,32 @@ if d shell pm list packages 2>/dev/null | grep -qx "package:$MANAGER" \
     if [ "$ALLOW_AUTOSTART" = 1 ]; then
         if d shell dumpsys user 2>/dev/null | grep -q 'RUNNING_UNLOCKED'; then
             allowed=1
-            if enable_autostart_service; then
-                # The app may not start this activity from the background, but
-                # adb can, and the service only has to read and click.
-                d shell am start -n "$MANAGER/com.freeme.freemanager.autoboot.AutoStartMainActivity" \
-                    >/dev/null 2>&1
-                sleep 1
-                reply=$(d shell content call --uri "content://$PKG.control" \
-                    --method autostart 2>/dev/null)
-                case "$reply" in
-                    *"result=allowed"*)
-                        echo "  autostart allowed (accessibility service, no screen walk)"
-                        allowed=0
-                        ;;
-                    *)
-                        echo "  the accessibility service did not switch the row: $reply" >&2
-                        ;;
-                esac
+            if has_in_app_autostart; then
+                if enable_autostart_service; then
+                    # The app may not start this activity from the background,
+                    # but adb can, and the service only has to read and click.
+                    d shell am start -n "$MANAGER/com.freeme.freemanager.autoboot.AutoStartMainActivity" \
+                        >/dev/null 2>&1
+                    sleep 1
+                    reply=$(d shell content call --uri "content://$PKG.control" \
+                        --method autostart 2>/dev/null)
+                    case "$reply" in
+                        *"result=allowed"*)
+                            echo "  autostart allowed (accessibility service, no screen walk)"
+                            allowed=0
+                            ;;
+                        *)
+                            echo "  the accessibility service did not switch the row: $reply" >&2
+                            ;;
+                    esac
+                else
+                    echo "  could not enable the accessibility service; trying the screen walk" >&2
+                fi
             else
-                echo "  could not enable the accessibility service; trying the screen walk" >&2
+                echo "  this APK has no in-app autostart (dependency-free bootstrap); using the pinned CLI" >&2
             fi
             if [ "$allowed" = 1 ]; then
-                if "$here/autostart-allow.sh" --serial "$SERIAL" "$LABEL"; then
+                if run_pinned_autostart_cli; then
                     allowed=0
                 fi
             fi
@@ -182,7 +247,7 @@ if d shell pm list packages 2>/dev/null | grep -qx "package:$MANAGER" \
             fi
         else
             echo "  not driving the screen now: the phone is locked." >&2
-            echo "  unlock it and run: ./scripts/autostart-allow.sh \"$LABEL\"" >&2
+            echo "  unlock it, then re-run: ./scripts/install.sh --autostart" >&2
         fi
     else
         echo "  opt in to drive the screen: ./scripts/install.sh --autostart [APK]"

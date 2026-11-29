@@ -36,21 +36,55 @@ which there is no cable to fix it with. Hence the script.
 ## The DokeOS autostart row
 
 On a DokeOS phone the install also prints the vendor prerequisite from the
-[boot gates](boot.md#two-independent-boot-gates-dokeos). Nothing is toggled by default: `--autostart` is the opt-in, and
-it checks that the phone is `RUNNING_UNLOCKED` first. It then enables the app's
-own accessibility service (`AutostartAccess`, declared in
-`res/xml/autostart_service.xml` with `packageNames="com.blackview.systemmanager"`,
-so it is only ever handed the vendor app's window), opens **System Manager →
-App Management → Auto Start Management** with `am start`, and calls
-`content call --method autostart`, which finds the row and clicks its switch.
-If the service cannot be enabled, the install falls back to
-`scripts/autostart-allow.sh "Wireless ADB Keeper"`, which walks the same screen with
-uiautomator. A failure names the expected screen instead of guessing. After the
-next reboot, `./scripts/keeper.sh diag | grep oem.autostart` is the check.
+[boot gates](boot.md#two-independent-boot-gates-dokeos). Nothing is toggled by
+default: `--autostart` is the opt-in, and it checks that the phone is
+`RUNNING_UNLOCKED` first.
 
-With the service enabled, `content call --method autostart` is enough to switch
-the row back on later (idempotent: `before=on after=on` when it already is),
-provided the vendor screen is open; `scripts/keeper.sh autostart` is the same call.
+The canonical Gradle APK consumes
+`io.github.mbanucu:blackview-autostart:0.2.0` from Maven Central. That AAR's
+manifest contributes `AutostartService` (the accessibility service),
+`AutostartCommand`, `BootStart$Recorder` and its own
+`res/xml/accessibility`, so this app declares none of them. The service is
+scoped to `packageNames="com.blackview.systemmanager"`: it is only ever handed
+the vendor app's window. `scripts/install.sh --autostart` enables it, opens
+**System Manager → App Management → Auto Start Management** with `am start`, and
+calls `content call --method autostart`. The app calls
+`BlackviewAutostart.apply(...)` and returns `AutostartOutcome.format()`, which
+is the same `result=allowed`/`result=blocked` reply the old local walker
+produced. This app keeps its own policy around the call: when to ask, enabling
+the service through `WRITE_SECURE_SETTINGS`, and the `oem.autostart` boot
+evidence.
+
+If the service cannot be enabled, the install falls back to the adb CLI pinned
+to the `blackview-autostart` **v0.2.0** release. The local
+`scripts/autostart-allow.sh` is gone; `install.sh` downloads
+`autostart-allow.sh` from the release, checks it against the published
+SHA-256, and runs it. To keep a copy yourself:
+
+```bash
+mkdir -p ~/blackview-autostart
+curl -fsSL -o ~/blackview-autostart/autostart-allow.sh \
+    https://github.com/MBanucu/blackview-autostart/releases/download/v0.2.0/autostart-allow.sh
+echo "e314803c75af56be1566528c2e4e709717b52dff03b9a6a347031d6a9055c391  $HOME/blackview-autostart/autostart-allow.sh" \
+    | sha256sum -c -
+chmod +x ~/blackview-autostart/autostart-allow.sh
+```
+
+The CLI keeps the old `--check`, `--off` and `--list` semantics; v0.2.0 adds
+`--on` as an explicit alias for the default allow mode. `AUTOSTART_CLI` points
+`install.sh` at that copy instead of downloading another one.
+
+The dependency-free bootstrap APK (`./build.sh`, `wifidebug.apk`) has no AAR and
+therefore no in-app autostart. `content call --method autostart` answers with an
+explicit `error=autostart is not built into this APK ...` instead of failing
+silently, and `install.sh --autostart` goes straight to the pinned CLI. That is
+part of the reduced bootstrap feature set, alongside no pairing and no libadb;
+see [Build](build.md#the-two-builds).
+
+After the next reboot, `./scripts/keeper.sh diag | grep oem.autostart` is the
+check. With the service enabled, `content call --method autostart` is enough to
+switch the row back on later (idempotent: `before=on after=on` when it already
+is); `scripts/keeper.sh autostart` is the same call.
 
 A reinstall keeps the service enabled. To turn the capability off again:
 
@@ -59,9 +93,10 @@ adb shell settings put secure enabled_accessibility_services ""
 adb shell settings put secure accessibility_enabled 0
 ```
 
-(Or toggle it in Settings → Accessibility; the app appears there as *Wireless
-ADB Keeper autostart*. Clearing the setting leaves the other enabled services
-alone only if you edit the list instead of emptying it.)
+(Or toggle it in Settings → Accessibility; the service appears there as
+*Autostart toggle*, from the library's own label. Clearing the setting leaves
+the other enabled services alone only if you edit the list instead of emptying
+it.)
 
 ## Termux fallback scripts
 

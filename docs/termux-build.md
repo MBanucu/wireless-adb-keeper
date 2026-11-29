@@ -6,8 +6,9 @@ dependency and the wrapper are pinned, and which warnings come from the tools
 rather than from this repository.
 
 `build.sh` remains the no-network, no-Gradle bootstrap. Gradle is the canonical,
-feature-complete build: it compiles `src-pairing/` and adds `libadb-android`.
-Neither may silently become the other.
+feature-complete build: it compiles `src-pairing/` and `src-autostart/` and adds
+`libadb-android` and `blackview-autostart`. Neither may silently become the
+other.
 
 ## What was verified here
 
@@ -32,17 +33,21 @@ Verified on 2026-11-24 on Termux aarch64 / Android 15, unrooted, with
 | configuration cache | clean cold 9 s, warm 1 s; clean with build cache 1 s |
 | wrapper | `distributionSha256Sum` matches Gradle's published `.sha256` |
 
+That measurement predates #113. The Gradle build now also resolves
+`io.github.mbanucu:blackview-autostart:0.2.0` from Maven Central, SHA-256
+pinned; the bootstrap APK has no in-app autostart.
+
 ## The two builds
 
-| build | command | APK | pairing | dependency |
-|---|---|---|---|---|
-| **canonical** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | yes | `libadb-android` + `spake2` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | no | none |
+| build | command | APK | pairing | autostart | dependency |
+|---|---|---|---|---|---|
+| **canonical** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | yes | yes | `libadb-android` + `spake2`, `blackview-autostart` |
+| bootstrap | `./build.sh` | `wifidebug.apk` | no | no | none |
 
 `build.sh` exists for the phone that has no network, no Gradle and no SDK
 configuration. Its aapt2/javac/d8/package/sign pipeline is
 `third_party/termux-apkbuild`, vendored verbatim and pinned at v1.2.1 by
-`VERSION` and `SHA256SUMS`; the wrapper passes `src/`, `res/`, `--release 8` and
+`VERSION` and `SHA256SUMS`; the wrapper passes `src/`, `--release 8` and
 the repository's `debug.keystore`, and lets the tool read
 `android:minSdkVersion` from the root `AndroidManifest.xml` (the same file aapt2
 links) for the dex's `--min-api`. It must keep working when the Gradle path
@@ -171,6 +176,7 @@ and the argument passing without a device, SDK or Gradle.
 | `compileSdk` | Gradle and the checks in `settings.gradle.kts` / the tools script |
 | `libadb` | the `libadb-android` library alias |
 | `hiddenapibypass` | the hidden-API exemption alias used during pairing |
+| `blackview-autostart` | the DokeOS autostart library alias |
 
 The Android package and version still come from `AndroidManifest.xml`, which
 `build.sh` also links with aapt2. That is deliberate: the manifest is the one
@@ -183,19 +189,24 @@ file both builds read, and moving the version into the catalog would make
 
 `gradle/verification-metadata.xml` carries a SHA-256 for every resolved
 artifact, including `libadb-android`, its transitive
-`com.github.MuntashirAkon.spake2-java:spake2-android`, and
-`hiddenapibypass`. Dependency verification
-runs on every build; a changed artifact fails with Gradle's verification error
-instead of silently entering the APK.
+`com.github.MuntashirAkon.spake2-java:spake2-android`,
+`hiddenapibypass`, and `io.github.mbanucu:blackview-autostart:0.2.0` from
+Maven Central. Dependency verification runs on every build; a changed artifact
+fails with Gradle's verification error instead of silently entering the APK.
 
-The two modules are also committed under `gradle/vendor/`, so the canonical
-build no longer needs JitPack to resolve them. `tools/vendor-libadb.sh --check`
-verifies the committed bytes against the metadata without a Gradle cache; CI
-runs it before any Gradle work.
+The two libadb modules are also committed under `gradle/vendor/`, so the
+canonical build no longer needs JitPack to resolve them.
+`tools/vendor-libadb.sh --check` verifies the committed bytes against the
+metadata without a Gradle cache; CI runs it before any Gradle work.
+`blackview-autostart` is small, has no runtime dependencies and resolves from
+Maven Central (or the Gradle cache offline), so it is not vendored; if Central
+is unreachable, the cache or a controlled mirror of the same bytes is the
+fallback.
 
 `./gradlew checkDependencyPolicy` is part of `probe` and `check`. It asserts
-that the version in the catalog still has a component entry and an AAR checksum
-in the metadata, so a version bump cannot quietly disable the pin.
+that each runtime dependency's catalog version still has a component entry and
+an AAR checksum in the metadata, so a version bump cannot quietly disable the
+pin.
 
 Some entries are host-specific and are added by hand:
 
@@ -265,8 +276,9 @@ these two modules. The order is:
    different dependency and needs a deliberate version bump and metadata
    regeneration.
 5. **No dependency at all.** `./build.sh` still produces `wifidebug.apk` with
-   the Termux path and no pairing screen. It is the honest fallback when the
-   vendor tree, JitPack and the cache are all unavailable.
+   the Termux path, no pairing screen and no in-app autostart. It is the honest
+   fallback when the vendor tree, JitPack, Maven Central and the cache are all
+   unavailable; use the pinned autostart CLI for the vendor row.
 
 Bumping `libadb` is a deliberate change to the catalog, the metadata and the
 vendor tree:
