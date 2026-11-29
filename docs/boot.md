@@ -68,9 +68,9 @@ below; gate 2 is a whitelist entry, not a boot event:
 
 ```bash
 adb shell dumpsys deviceidle whitelist | grep io.github.mbanucu.wirelessadbkeeper
-./keeper.sh diag | grep -E 'oem\.autostart|process_started_after_boot_s'
-./keeper.sh diag | grep 'boot.received'   # the first line should say before unlock
-./keeper.sh diag | grep 'pin.state'       # listening on 5555
+./scripts/keeper.sh diag | grep -E 'oem\.autostart|process_started_after_boot_s'
+./scripts/keeper.sh diag | grep 'boot.received'   # the first line should say before unlock
+./scripts/keeper.sh diag | grep 'pin.state'       # listening on 5555
 ```
 
 `oem.autostart=allowed` means a `boot.received` arrived **before unlock**, which
@@ -80,8 +80,8 @@ arrived only **after unlock** and the process started at least 120 s after boot
 (no `boot.received` this boot, an early unlock, or no DokeOS manager); it is
 never a claim that the row is on. The app does not read the vendor list; the
 signature permission is not available to it. To read what the screen shows, run
-`./keeper.sh autostart` (it reports `before=`/`after=` and switches the row on
-if it was off), or `./autostart-allow.sh --check "Wireless ADB Keeper"` for a
+`./scripts/keeper.sh autostart` (it reports `before=`/`after=` and switches the row on
+if it was off), or `./scripts/autostart-allow.sh --check "Wireless ADB Keeper"` for a
 read-only second opinion on an unlocked phone.
 
 ### Connect before unlock (host)
@@ -96,11 +96,20 @@ tools/preunlock-connect.sh --host 192.168.77.232 --no-scan
 ```
 
 It reads `_adb-tls-connect._tcp` with `avahi-browse`, falls back to adb-harness's
-`adb-connect` and then the shared `scan_ports.py` range scan, proves each candidate with
+`adb-connect` and then the shared `scripts/scan_ports.py` range scan, proves each candidate with
 a TCP connect, and attaches with the host's existing key. The last line is
 `RESULT connected=<addr>:<port>` (see the table in
 [preunlock-connect.md](preunlock-connect.md), which also has the systemd/udev
 hook). No new key or secret: pair the host once, then it survives reboots.
+
+### Termux boot hook
+
+`~/.termux/boot/adb-keepalive` starts the Termux-side watchdog. The real script
+is `scripts/adb-keepalive.sh`; an existing boot file that still calls the old
+root `adb-keepalive.sh` hits the deprecated shim, which execs the new path, so
+no phone change is needed for one release. Update that line to
+`scripts/adb-keepalive.sh` before the shim is removed. See
+[the watchdog](architecture.md#watchdog).
 
 ## See also
 

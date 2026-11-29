@@ -46,9 +46,9 @@ done < <(find "$ROOT" \
        -o -path "$ROOT/build-gradle" \) -prune -o \
     -type f -name '*.sh' ! -name 'check-adb-harness.sh' -print)
 
-# 4. discover.sh is the one caller, and it calls the dependency.
-if ! grep -q 'adb-connect' "$ROOT/discover.sh" 2>/dev/null; then
-    note "discover.sh does not call adb-connect"
+# 4. scripts/discover.sh is the one caller, and it calls the dependency.
+if ! grep -q 'adb-connect' "$ROOT/scripts/discover.sh" 2>/dev/null; then
+    note "scripts/discover.sh does not call adb-connect"
 fi
 
 # 5. The dependency is pinned, not a floating range.

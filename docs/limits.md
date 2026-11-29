@@ -13,7 +13,7 @@
 - `WifiNetworkSpecifier` (local-only mode) always needs a tap. Both modes need the saved
   passphrase unless the network is open or enhanced open (OWE).
 - The TCP scan misses the live port if another scan runs at the same time — hence the
-  single-instance guard. Avoid running `reconnect.sh` while the keepalive is scanning.
+  single-instance guard. Avoid running `scripts/reconnect.sh` while the keepalive is scanning.
   With a serial attached, discovery reads `/proc/net/tcp` instead and no scan races.
 - adbd only listens while a Wi-Fi network is connected; with Wi-Fi off there is nothing
   to connect to.

@@ -28,8 +28,8 @@ Guiding constraints, in priority order:
 | Re-enable wireless debugging | app (`WRITE_SECURE_SETTINGS`) | unchanged |
 | Reconnect to Wi-Fi | app (`WifiNetworkSuggestion`) | unchanged |
 | Learn adbd's port | Termux + mDNS + port scan | app: mDNS (NSD) or scan, plus adbd's TLS port |
-| `tcpip:5555` | Termux, `pin-adb-port.sh` | app: ADB client, `tcpip:5555` service |
-| `svc wifi enable` with radio off | Termux, `wifi-on.sh` | app: ADB client, `shell:svc wifi enable` |
+| `tcpip:5555` | Termux, `scripts/pin-adb-port.sh` | app: ADB client, `tcpip:5555` service |
+| `svc wifi enable` with radio off | Termux, `scripts/wifi-on.sh` | app: ADB client, `shell:svc wifi enable` |
 | **adbd trusting our connection** | Termux's already-paired key | **app-owned key, trusted once** |
 
 That last row is the project's real dependency, and it is not a coding problem — it
@@ -102,11 +102,11 @@ transport needs stream injection, or libadb takes that path (see M3).
 ### M2 — App key, stored once, trusted once — **decision gate** · [#4](https://github.com/MBanucu/wireless-adb-keeper/issues/4)
 
 **Status:** key storage is done and verified on the phone — `AdbIdentity` keeps the key at
-`/data/user_de/0/<pkg>/files/adb-identity/adbkey.pk8` (0600), reported by `keeper.sh pubkey`.
-Pairing now works on the phone: `keeper.sh pair CODE` paired the app key and
-`keeper.sh pair-verify` returned `Connected as uid=2000(shell)` (2026-11-25). The one-time
-input path is the pairing screen or `keeper.sh pair CODE` (a `content call` action), with
-`keeper.sh pair-verify` as the shell proof. Reading the key across a reboot before unlock
+`/data/user_de/0/<pkg>/files/adb-identity/adbkey.pk8` (0600), reported by `scripts/keeper.sh pubkey`.
+Pairing now works on the phone: `scripts/keeper.sh pair CODE` paired the app key and
+`scripts/keeper.sh pair-verify` returned `Connected as uid=2000(shell)` (2026-11-25). The one-time
+input path is the pairing screen or `scripts/keeper.sh pair CODE` (a `content call` action), with
+`scripts/keeper.sh pair-verify` as the shell proof. Reading the key across a reboot before unlock
 is still unproven.
 
 What exists now, and where it lives:
@@ -121,8 +121,8 @@ What exists now, and where it lives:
 - `src-pairing/PairActivity.java` — one screen: code field, Pair, Test connection, and a
   shortcut to Developer options. Reached from Help → Pair this phone.
 - `Keeper.pair` / `Keeper.pairVerify` — the same two calls from `content call`, with no
-  screen. They reach `src-pairing` by name so `build.sh` still compiles; `keeper.sh pair
-  CODE` and `keeper.sh pair-verify` are the wrappers, and both are shell-only.
+  screen. They reach `src-pairing` by name so `build.sh` still compiles; `scripts/keeper.sh pair
+  CODE` and `scripts/keeper.sh pair-verify` are the wrappers, and both are shell-only.
 - `build.gradle.kts` — JitPack repository, `libadb-android:3.1.1`, `src-pairing` added to the
   Gradle source set only, and the `.PairActivity` entry injected into the staged manifest. The
   canonical manifest and `build.sh` are untouched, so the Termux APK still builds with no
@@ -174,7 +174,7 @@ is untestable — `/data/misc/adb/adb_keys` is unreadable from the shell uid and
 not debuggable, so `run-as` cannot reach it either.
 
 *Verified (2026-11-25):* on a fresh Gradle install, with the system pairing dialog open,
-`keeper.sh pair CODE` returned `paired=true` and `keeper.sh pair-verify` returned
+`scripts/keeper.sh pair CODE` returned `paired=true` and `scripts/keeper.sh pair-verify` returned
 `connected=true` with `uid=2000(shell)`. The pairing screen itself was verified on the
 same phone in #108. That closes the pairing half of M2.
 
@@ -225,8 +225,8 @@ reachable in ≤ 30 s; reboot untouched and get 5555 reachable within the curren
 ### M4 — Termux becomes optional, then absent · [#6](https://github.com/MBanucu/wireless-adb-keeper/issues/6)
 
 - Remove the `RUN_COMMAND` intents, `PinnedPort.SCRIPT`, `WifiRadio` fallback,
-  the permission from the manifest, and the grant from `install.sh`.
-- Delete `pin-adb-port.sh` / `wifi-on.sh` from the app's runtime requirements (keep
+  the permission from the manifest, and the grant from `scripts/install.sh`.
+- Delete `scripts/pin-adb-port.sh` / `scripts/wifi-on.sh` from the app's runtime requirements (keep
   them in the repo for the Android ≤10 path if that path is kept).
 - Update `README.md`: components table, requirements, limitations, and the
   security note that `tcpip` mode is still unencrypted RSA auth on 5555.
@@ -250,14 +250,14 @@ dependency, so it is the only one adopted now.
 
 | piece | state |
 | --- | --- |
-| mDNS discovery: `adb-mdns.py` → `adb-connect` | **done.** `adb-harness[mdns]==0.2.3` is pinned in `tools/requirements.txt`; `discover.sh` runs it from `tools/.venv` or `PATH`. `scan_ports.py` stays until adb-harness grows the TCP-table/loopback scan fallback. `tools/check-adb-harness.sh` fails if a zeroconf browser or `adb-mdns.py` comes back. |
+| mDNS discovery: `adb-mdns.py` → `adb-connect` | **done.** `adb-harness[mdns]==0.2.3` is pinned in `tools/requirements.txt`; `scripts/discover.sh` runs it from `tools/.venv` or `PATH`. `scripts/scan_ports.py` stays until adb-harness grows the TCP-table/loopback scan fallback. `tools/check-adb-harness.sh` fails if a zeroconf browser or `adb-mdns.py` comes back. |
 | `TermuxResult` / `TermuxResultService` → `termux-run-command` | **blocked on a release.** Not on Maven Central yet. Keep the local copies and the pin-specific freshness/fallback logic (`RESULT_FRESH_MS`, `FALLBACK_MS`, `noteProbeFallback`) until it is. |
-| `ControlProvider` / `ControlReceiver` / `ControlToken` → `android-control-surface` | **blocked on a release.** Not on Maven Central yet. `keeperctl.sh` output and the existing `--method` names must not change when it lands. |
+| `ControlProvider` / `ControlReceiver` / `ControlToken` → `android-control-surface` | **blocked on a release.** Not on Maven Central yet. `scripts/keeperctl.sh` output and the existing `--method` names must not change when it lands. |
 | `build.sh` → `termux-apkbuild` | **blocked on a release.** The Gradle path stays untouched. |
 | CI guard for raw `RUN_COMMAND_` strings and `ContentProvider` CRUD stubs | still open; this slice adds only the mDNS guard. |
 
 `adb-harness` 0.2.3 is the newest PyPI release and predates its documented
-0/1/2/3 exit-code table (it only distinguishes 0 and 1). `discover.sh` branches
+0/1/2/3 exit-code table (it only distinguishes 0 and 1). `scripts/discover.sh` branches
 on the full table when the installed version supports it and treats the older
 `1` as "nothing advertised" after checking for a missing prerequisite, so
 pinning 0.2.3 now does not block a later bump.
@@ -267,7 +267,7 @@ pinning 0.2.3 now does not block a later bump.
 - Persistent 5555 across reboot: `persist.adb.tcp.port` is refused to both shell and
   apps (SELinux); re-pinning at boot is the correct design, not a workaround.
 - Root, Magisk, Shizuku as a privileged proxy for adbd.
-- Replacing the Termux-side watchdog (`adb-keepalive.sh`) — that runs on the phone
+- Replacing the Termux-side watchdog (`scripts/adb-keepalive.sh`) — that runs on the phone
   *as* an adb host and is a different problem from the app's.
 
 ## Risks
@@ -299,5 +299,5 @@ Wi-Fi off → radio back on; airplane mode → recovery; 24 h soak with the log 
 for repeated adbd restarts (the write/notify loop `Ensurer` guards against).
 Report timings against the current baseline (≤30 s, ≈60 s after boot) rather than
 "works". `tools/AdbProbe --tcpip` is the reference measurement for a re-pin made by an
-app-owned client (200/177 ms), and `keeper.sh status` is the cheap health check after
+app-owned client (200/177 ms), and `scripts/keeper.sh status` is the cheap health check after
 each run — note that a `tcpip` run costs one adb server transport drop (~5 s to reclaim).

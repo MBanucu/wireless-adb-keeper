@@ -25,9 +25,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$WORK/bin" "$WORK/repo/tools" "$WORK/state"
+mkdir -p "$WORK/bin" "$WORK/repo/tools" "$WORK/repo/scripts" "$WORK/state"
 cp "$ROOT/tools/preunlock-connect.sh" "$WORK/repo/tools/" || exit 1
-cp "$ROOT/discover.sh" "$ROOT/scan_ports.py" "$WORK/repo/" || exit 1
+cp "$ROOT/scripts/discover.sh" "$ROOT/scripts/scan_ports.py" "$WORK/repo/scripts/" || exit 1
 chmod +x "$WORK/repo/tools/preunlock-connect.sh"
 
 failures=0
@@ -51,9 +51,9 @@ syntax() {
 }
 
 syntax tools/preunlock-connect.sh
-syntax discover.sh
+syntax scripts/discover.sh
 if python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' \
-    "$ROOT/scan_ports.py" 2>/dev/null; then
+    "$ROOT/scripts/scan_ports.py" 2>/dev/null; then
     check "python3 compiles scan_ports.py" 1
 else
     check "python3 compiles scan_ports.py" 0

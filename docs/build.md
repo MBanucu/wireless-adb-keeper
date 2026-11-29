@@ -138,7 +138,7 @@ app's `android.jar`, so neither needs a hand-written `javac` line:
 ```
 
 On a phone with the debuggable Gradle build installed, `bash tests/device.sh`
-runs the on-device suites over `keeper.sh` with a state snapshot and restore;
+runs the on-device suites over `scripts/keeper.sh` with a state snapshot and restore;
 `--record` adds an optional `adb-harness` video and `--list` needs no device.
 The device run itself is not part of CI; its device-free contracts (flags,
 recording, artifacts, restore) are checked by `probeDeviceTooling`. See
@@ -180,8 +180,8 @@ dialog up — the port it advertises exists only while it is open. Then either:
 2. From adb, with the dialog still open:
 
    ```bash
-   ./keeper.sh pair 123456       # the code from the dialog
-   ./keeper.sh pair-verify       # proves it: uid=2000(shell)
+   ./scripts/keeper.sh pair 123456       # the code from the dialog
+   ./scripts/keeper.sh pair-verify       # proves it: uid=2000(shell)
    ```
 
    The raw form is `content call --method pair --extra code:s:123456` and
@@ -214,14 +214,14 @@ tag (`adb logcat -s WirelessAdbKeeper`).
 device-protected storage (built as DER by hand, so `src/` needs no BouncyCastle;
 `keytool -printcert` reads it back as v3, SHA256withRSA, 2048-bit,
 `digitalSignature`, not a CA). The pairing port comes from mDNS
-(`_adb-tls-pairing._tcp`). **Test connection** (or `./keeper.sh pair-verify`)
+(`_adb-tls-pairing._tcp`). **Test connection** (or `./scripts/keeper.sh pair-verify`)
 then opens `shell:id` over the trusted TLS port — that, not the key file, is the
 proof: adbd only answers a key it has stored, and `/data/misc/adb/adb_keys` is
 unreadable to this app anyway.
 
 ### Pair from Termux, no laptop
 
-`pair-local.sh` is the bootstrap for a phone that has never been paired with
+`scripts/pair-local.sh` is the bootstrap for a phone that has never been paired with
 anything. It runs `adb pair` against adbd's pairing service on `127.0.0.1`, then
 discovers the connect port with the shared helper and runs `adb connect`. It
 prints the `adb shell id` reply; `uid=2000(shell)` in it is the proof. adbd only
@@ -229,9 +229,9 @@ answers a key it has stored, so that line means Termux's `~/.android/adbkey` is
 the key adbd just learned.
 
 ```bash
-./pair-local.sh 123456          # pairing port from mDNS
-./pair-local.sh 123456 37123    # ... or typed from the dialog
-PAIR_CODE=123456 ADB_PAIR_PORT=37123 ./pair-local.sh
+./scripts/pair-local.sh 123456          # pairing port from mDNS
+./scripts/pair-local.sh 123456 37123    # ... or typed from the dialog
+PAIR_CODE=123456 ADB_PAIR_PORT=37123 ./scripts/pair-local.sh
 ```
 
 What a person has to do, and what the script does:
@@ -267,7 +267,7 @@ Verified without a phone:
 - `adb mdns services` is not usable here: this adb says `mdns is not supported
   by this version of adb`. The browser is `adb-connect --pair` from `adb-harness`
   (the same dependency and zeroconf path the keeper uses for the connect port);
-  `pair-local.sh` browses `_adb-tls-pairing._tcp.local.` through it.
+  `scripts/pair-local.sh` browses `_adb-tls-pairing._tcp.local.` through it.
 - With a fake adb and fake mDNS (`tools/pair-local-test.sh`,
   `./gradlew probeScripts`) the flow covers success, wrong code, wireless
   debugging off, no pairing service, a stale port, no mDNS, a typed port, and
@@ -279,7 +279,7 @@ The four unknowns, and what this change can honestly say about them:
 | --- | --- |
 | 1. `adb pair 127.0.0.1:<port> <code>` with no laptop | **Device check.** Nothing host-side can prove adbd accepts its own loopback address. The script's `Successfully paired` plus `uid=2000(shell)` is that test. |
 | 2. Pairing port without reading the dialog | **Partly verified; visibility is a device check.** Android advertises `_adb-tls-pairing._tcp` while the dialog is open (the app's pairing screen already reads it), and the helper can now browse it from Termux. Whether the advertisement is visible from Termux on this Wi-Fi, or over loopback with Wi-Fi off, is not verified here. The [README](../README.md#why)'s existing constraint — adbd only listens while a Wi-Fi network is connected — suggests Wi-Fi-off loopback is the unlikely case; that is a hypothesis, not a measurement. |
-| 3. Connect port after pairing | **Device check; the script does not depend on it.** If `_adb-tls-connect._tcp` is advertised it is used directly. Otherwise `discover.sh` reads the phone's `/proc/net/tcp` when a serial is attached, or scans the loopback range as the last resort. No port is hardcoded. |
+| 3. Connect port after pairing | **Device check; the script does not depend on it.** If `_adb-tls-connect._tcp` is advertised it is used directly. Otherwise `scripts/discover.sh` reads the phone's `/proc/net/tcp` when a serial is attached, or scans the loopback range as the last resort. No port is hardcoded. |
 | 4. Pairing lifetime with the screen off (DokeOS) | **Device check / hypothesis.** The service is tied to the dialog, not to a timer this repo can observe. Treat "open the dialog, note the code, run the script promptly" as the supported flow; whether DokeOS keeps it alive with the screen off has not been measured. |
 
 Not yet checked on a phone: the real loopback `adb pair`, which key adbd stores,

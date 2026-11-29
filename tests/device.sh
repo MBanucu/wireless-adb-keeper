@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Run the on-phone suites over keeper.sh, with a state snapshot and a restore
+# Run the on-phone suites over scripts/keeper.sh, with a state snapshot and a restore
 # trap. This is deliberately not part of CI: it needs an installed debug build
 # and a phone with wireless debugging already working.
 #
@@ -53,7 +53,7 @@ DEVICE_CAPTURE_DIR=${DEVICE_CAPTURE_DIR:-}
 
 usage() {
     cat <<'USAGE'
-Run the on-phone suites over keeper.sh, with a state snapshot and a restore
+Run the on-phone suites over scripts/keeper.sh, with a state snapshot and a restore
 trap. This needs an installed debug build and a phone with wireless debugging
 already working; it is deliberately not part of CI.
 

@@ -177,9 +177,9 @@ autoheal_off() {
 # The wrapper is the documented interface; tests never call `content` directly
 # except to check that the wrapper and the raw provider agree.
 keeper() {
-    _last "keeper.sh $*"
+    _last "scripts/keeper.sh $*"
     env ADB="$ADB" PHONE_SERIAL="$PHONE_SERIAL" \
-        bash "$DEVICE_ROOT/keeper.sh" "$@"
+        bash "$DEVICE_ROOT/scripts/keeper.sh" "$@"
 }
 
 # Raw provider reply, still inside the Bundle envelope. Used by errors.sh and
@@ -189,7 +189,7 @@ content_call() {
     dev_adb shell content call --uri "$AUTH" "$@"
 }
 
-# The same envelope stripping keeper.sh does, so a direct call is comparable.
+# The same envelope stripping scripts/keeper.sh does, so a direct call is comparable.
 strip_envelope() {
     tr -d '\r' \
         | sed -e 's/^Result: Bundle\[{//' -e 's/}\]$//' -e 's/^code=[0-9]*, data=//'

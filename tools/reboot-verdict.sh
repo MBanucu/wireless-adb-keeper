@@ -21,7 +21,7 @@
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
-KEEPER=${KEEPER:-$ROOT/keeper.sh}
+KEEPER=${KEEPER:-$ROOT/scripts/keeper.sh}
 ADB=${ADB:-adb}
 STATE=${REBOOT_VERDICT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/wireless-adb-keeper/reboot-verdict.state}
 TMP=$(mktemp -d) || exit 1
@@ -78,7 +78,7 @@ Record and check a phone reboot with the app's boot-surviving diagnostics.
 Environment:
   REBOOT_VERDICT_STATE  state file (default: ~/.local/state/wireless-adb-keeper/reboot-verdict.state)
   ADB, PHONE_SERIAL     used by the diagnostics call and the USB sampling
-  KEEPER                keeper.sh to use (tests point it at a fixture)
+  KEEPER                scripts/keeper.sh to use (tests point it at a fixture)
   REBOOT_VERDICT_POLL_INTERVAL  seconds between pre-unlock samples (default: 1)
 
 Exit codes: 0 pass, 1 verdict failed, 2 usage, 3 blocked (no adb/device/state).

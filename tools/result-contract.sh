@@ -10,12 +10,13 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/result-contract.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-mkdir -p "$WORK/bin" "$WORK/repo"
+mkdir -p "$WORK/bin" "$WORK/repo/scripts"
 for f in pin-adb-port.sh wait_adb.sh wifi-on.sh discover.sh scan_ports.py; do
-    cp "$ROOT/$f" "$WORK/repo/$f" || exit 1
+    cp "$ROOT/scripts/$f" "$WORK/repo/scripts/$f" || exit 1
 done
 # ADB_CONNECT= disables mDNS: without adb-harness, discovery stays local.
-chmod +x "$WORK/repo/pin-adb-port.sh" "$WORK/repo/wait_adb.sh" "$WORK/repo/wifi-on.sh"
+chmod +x "$WORK/repo/scripts/pin-adb-port.sh" "$WORK/repo/scripts/wait_adb.sh" \
+    "$WORK/repo/scripts/wifi-on.sh"
 
 cat > "$WORK/bin/adb" <<'FAKE'
 #!/bin/sh
@@ -81,29 +82,35 @@ run() {
     fi
 }
 
-syntax pin-adb-port.sh
-syntax wait_adb.sh
-syntax wifi-on.sh
+syntax scripts/pin-adb-port.sh
+syntax scripts/wait_adb.sh
+syntax scripts/wifi-on.sh
 
 # Already pinned: the cheapest success path in pin-adb-port.sh.
-run "pin success" "RESULT pinned=5555" 0 pin-adb-port.sh \
+run "pin success" "RESULT pinned=5555" 0 scripts/pin-adb-port.sh \
     FAKE_ADB_MODE=device ADB_PIN_PORT=5555
 
 # No adbd anywhere. Keep the scan to one port so the check stays quick.
-run "pin no adbd" "RESULT error=no-adbd" 1 pin-adb-port.sh \
+run "pin no adbd" "RESULT error=no-adbd" 1 scripts/pin-adb-port.sh \
     FAKE_ADB_MODE=no-device ADB_PIN_PORT=5556 PORT_START=1 PORT_END=1
 
-run "wait success" "RESULT connected=5555" 0 wait_adb.sh \
+run "wait success" "RESULT connected=5555" 0 scripts/wait_adb.sh \
     FAKE_ADB_MODE=device ADB_PIN_PORT=5555
 
-run "wifi on success" "RESULT wifi=on" 0 wifi-on.sh \
+run "wifi on success" "RESULT wifi=on" 0 scripts/wifi-on.sh \
     FAKE_ADB_MODE=device ADB_PIN_PORT=5555
 
-run "wifi on no device" "RESULT error=no-device" 1 wifi-on.sh \
+run "wifi on no device" "RESULT error=no-device" 1 scripts/wifi-on.sh \
     FAKE_ADB_MODE=no-device ADB_PIN_PORT=5555
 
-run "wifi on refused" "RESULT error=wifi-off state=0" 1 wifi-on.sh \
+run "wifi on refused" "RESULT error=wifi-off state=0" 1 scripts/wifi-on.sh \
     FAKE_ADB_MODE=wifi-off ADB_PIN_PORT=5555
+
+# The scripts/ layout and the one-release root shims (#116).
+layout_out=$(bash "$ROOT/tools/scripts-layout-test.sh" 2>&1)
+layout_code=$?
+printf '%s\n' "$layout_out"
+check "scripts layout and shims" "$([ "$layout_code" -eq 0 ] && echo 1 || echo 0)"
 
 echo "$failures failure(s)" >&2
 [ "$failures" -eq 0 ]

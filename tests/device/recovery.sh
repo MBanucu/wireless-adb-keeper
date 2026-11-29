@@ -23,7 +23,7 @@ force_stop_app
 assert_contains "force-stop stops the monitor" 'service=stopped' \
     "$(keeper status)"
 
-# keeper.sh connect is the documented recovery command: it makes a provider
+# scripts/keeper.sh connect is the documented recovery command: it makes a provider
 # call, and if the service is gone the wrapper starts it explicitly.
 keeper connect >/dev/null || true
 

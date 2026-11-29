@@ -1,11 +1,11 @@
 # Install
 
 ```bash
-PHONE_SERIAL=192.168.77.232:5555 ./install.sh     # or just ./install.sh
-./install.sh --autostart                          # also drive the DokeOS row
+PHONE_SERIAL=192.168.77.232:5555 ./scripts/install.sh     # or just ./scripts/install.sh
+./scripts/install.sh --autostart                          # also drive the DokeOS row
 ```
 
-With no argument, `install.sh` prefers the canonical Gradle APK at
+With no argument, `scripts/install.sh` prefers the canonical Gradle APK at
 `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` (the one `tools/termux-build.sh`
 builds, with pairing). If that file is absent it falls back to `wifidebug.apk`,
 the dependency-free bootstrap APK `./build.sh` signs. Pass a path to install
@@ -13,7 +13,7 @@ something else. The two are signed with different keys, so installing one over
 the other requires an uninstall first (which also clears the app's saved
 settings).
 
-`install.sh` does the install and then the four grants, because a reinstall
+`scripts/install.sh` does the install and then the four grants, because a reinstall
 silently drops them:
 
 ```bash
@@ -44,13 +44,13 @@ so it is only ever handed the vendor app's window), opens **System Manager →
 App Management → Auto Start Management** with `am start`, and calls
 `content call --method autostart`, which finds the row and clicks its switch.
 If the service cannot be enabled, the install falls back to
-`autostart-allow.sh "Wireless ADB Keeper"`, which walks the same screen with
+`scripts/autostart-allow.sh "Wireless ADB Keeper"`, which walks the same screen with
 uiautomator. A failure names the expected screen instead of guessing. After the
-next reboot, `./keeper.sh diag | grep oem.autostart` is the check.
+next reboot, `./scripts/keeper.sh diag | grep oem.autostart` is the check.
 
 With the service enabled, `content call --method autostart` is enough to switch
 the row back on later (idempotent: `before=on after=on` when it already is),
-provided the vendor screen is open; `keeper.sh autostart` is the same call.
+provided the vendor screen is open; `scripts/keeper.sh autostart` is the same call.
 
 A reinstall keeps the service enabled. To turn the capability off again:
 
@@ -63,25 +63,33 @@ adb shell settings put secure accessibility_enabled 0
 ADB Keeper autostart*. Clearing the setting leaves the other enabled services
 alone only if you edit the list instead of emptying it.)
 
+## Termux fallback scripts
+
 The fallback scripts the app may run live in `~/wireless-adb-keeper/`, so copy them
 there and mark them executable. A Gradle install whose app key is paired uses the
 in-app TLS client for pinning and Wi-Fi instead and does not need them:
 
 ```bash
 mkdir -p ~/wireless-adb-keeper
-cp pin-adb-port.sh wifi-on.sh discover.sh scan_ports.py ~/wireless-adb-keeper/
+cp scripts/pin-adb-port.sh scripts/wifi-on.sh scripts/discover.sh scripts/scan_ports.py ~/wireless-adb-keeper/
 chmod +x ~/wireless-adb-keeper/*.sh ~/wireless-adb-keeper/*.py
 
 # mDNS discovery is adb-connect from the pinned adb-harness[mdns].
-# A venv beside the runtime scripts is what discover.sh prefers:
+# A venv beside the runtime scripts is what scripts/discover.sh prefers:
 ADB_HARNESS_VENV=~/wireless-adb-keeper/tools/.venv \
     bash tools/setup-adb-harness.sh
-# ... or install the pinned extra and let discover.sh find it on PATH:
+# ... or install the pinned extra and let scripts/discover.sh find it on PATH:
 pip install "adb-harness[mdns]==0.2.3"
 ```
 
+The copy install above puts the **real** files at the app's fixed path
+(`~/wireless-adb-keeper/pin-adb-port.sh`), so it needs no shim. A git checkout
+keeps the real files under `scripts/`; the old root names are deprecated shims
+for one release, which is what keeps the app's fixed path working until it is
+updated.
+
 An existing install at `~/wireless-adb-keeper/` must re-run that command after
-upgrading: `pin-adb-port.sh` now needs `discover.sh`, `scan_ports.py` and
+upgrading: `scripts/pin-adb-port.sh` now needs `scripts/discover.sh`, `scripts/scan_ports.py` and
 `adb-connect` (from adb-harness) beside it or on `PATH`.
 Termux 0.109+ sends the script's exit code, stdout and stderr back, so a missing
 helper now shows its own error under **Pin result** and in the journal; older
@@ -109,7 +117,7 @@ candidate is tried.
 Termux remains the fallback for an install whose app key is not paired and for
 the dependency-free `build.sh` APK. When `127.0.0.1:5555` stops accepting
 connections, `PinnedPort` sends a `RUN_COMMAND` intent to Termux, which runs
-`pin-adb-port.sh` and sends `tcpip:5555` with its own paired client.
+`scripts/pin-adb-port.sh` and sends `tcpip:5555` with its own paired client.
 
 Fallback requirements:
 
