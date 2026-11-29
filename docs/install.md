@@ -59,7 +59,9 @@ If the service cannot be enabled, the install falls back to the adb CLI pinned
 to the `blackview-autostart` **v0.2.0** release. The local
 `scripts/autostart-allow.sh` is gone; `install.sh` downloads
 `autostart-allow.sh` from the release, checks it against the published
-SHA-256, and runs it. To keep a copy yourself:
+`autostart-allow.sh.sha256`, and runs it. The upstream source is
+`cli/autostart-allow.sh` in that repository; the release assets are what this
+repository pins. To keep a copy yourself:
 
 ```bash
 mkdir -p ~/blackview-autostart
