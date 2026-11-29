@@ -31,9 +31,9 @@ say which is which:
 | --- | --- | --- |
 | `AdbProbe.java` | Manual ADB client probe: handshake, pubkey, and the `--tcpip` re-pin measurement | phone with adbd on `127.0.0.1:5555` · `./gradlew probeAdb` |
 | `DiagProbe.java` | Fake passphrase, token and pairing code through the real journal append path; fails if a canary reaches the file | host · `./gradlew probe` |
-| `TokenProbe.java` | `ControlToken` round-trip | host · `./gradlew probeToken` |
+| `TokenProbe.java` | `android-control-surface` `ControlToken` round-trip, the same store the app uses | host · `./gradlew probeToken` |
 | `ResultProbe.java` | `TermuxResult` formatting | host · `./gradlew probeResult` |
-| `result-contract.sh` | The scripts' final `RESULT` line and their exit codes, against a fake adb, plus the `scripts/` layout and shim checks | host · `bash tools/result-contract.sh` |
+| `result-contract.sh` | The scripts' final `RESULT` line and their exit codes, against a fake adb, plus the `scripts/` layout, shim checks and the one-control-surface guard | host · `bash tools/result-contract.sh` |
 | `scripts-layout-test.sh` | Every moved runtime script exists and is executable; every root shim is deprecated and reaches its target; no shell file or doc calls a root path as an entry point | host |
 | `build-tooling-test.sh` | The wrapper hash guard and the Termux wrapper's environment handling; no SDK, Gradle or network | host · `./gradlew probeBuildTooling` |
 | `device-tooling-test.sh` | `tests/device.sh` and `tests/device/lib.sh` with a stateful fake adb, a fake `capture` and fake artifacts | host |

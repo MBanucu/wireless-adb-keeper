@@ -112,5 +112,13 @@ layout_code=$?
 printf '%s\n' "$layout_out"
 check "scripts layout and shims" "$([ "$layout_code" -eq 0 ] && echo 1 || echo 0)"
 
+# #68: the control surface must have one implementation. This is device-free:
+# it fails if a local token/gate/--extra parser grows back in src/ or src-control/.
+guard_out=$(bash "$ROOT/tools/control-surface-guard.sh" 2>&1)
+guard_code=$?
+printf '%s\n' "$guard_out"
+check "control surface has one implementation" \
+    "$([ "$guard_code" -eq 0 ] && echo 1 || echo 0)"
+
 echo "$failures failure(s)" >&2
 [ "$failures" -eq 0 ]

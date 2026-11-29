@@ -14,8 +14,8 @@ There are two builds, and the difference is a contract, not an accident:
 
 | build | command | APK | feature set | needs |
 | --- | --- | --- | --- | --- |
-| **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path, pairing (`src-pairing`, `libadb-android`) and in-app DokeOS autostart (`src-autostart`, `blackview-autostart`) | JDK 17+, Android SDK 35, Termux `aapt2` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only: no dependency, no native library, no pairing, no in-app autostart | the vendored `third_party/termux-apkbuild`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
+| **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path, pairing (`src-pairing`, `libadb-android`), in-app DokeOS autostart (`src-autostart`, `blackview-autostart`) and the full control surface (`src-control`, `android-control-surface`) | JDK 17+, Android SDK 35, Termux `aapt2` |
+| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only: no dependency, no native library, no pairing, no in-app autostart, no control library (provider/receiver answer an explicit not-built error) | the vendored `third_party/termux-apkbuild`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
 
 Gradle is canonical because it is the complete app. `build.sh` remains the
 dependency-free bootstrap: it must keep working with no network, no Gradle and
@@ -43,13 +43,15 @@ minSdk: the wrapper does not pass `--min-sdk`, so the tool reads
 `minSdk` bump cannot leave the dex behind.
 
 This build has no dependency resolution at all. It therefore cannot resolve
-`libadb-android` or `blackview-autostart`; it compiles `src/` only, so there is
-no pairing screen and **no in-app DokeOS autostart grant**. That is deliberate
-(#113): the alternative is a second copy of the screen walk, which is the
-duplication the library exists to remove. The control call answers explicitly
-that autostart is not built into this APK, and `scripts/install.sh --autostart`
-falls back to the pinned CLI. [Install](install.md#the-dokeos-autostart-row)
-describes the fallback; [Limits](limits.md) lists the reduced feature set.
+`libadb-android`, `blackview-autostart` or `android-control-surface`; it
+compiles `src/` only, so there is no pairing screen, **no in-app DokeOS
+autostart grant**, and **no working control surface**. That is deliberate
+(#113, #68): the alternative is a second copy of the screen walk or of the uid
+gate and token, which is the duplication the libraries exist to remove. The
+control call answers explicitly that the requested method is not built into this
+APK, and `scripts/install.sh --autostart` falls back to the pinned CLI.
+[Install](install.md#the-dokeos-autostart-row) describes the fallback;
+[Limits](limits.md) lists the reduced feature set.
 
 To re-vendor, check out the tag next to this checkout and copy over the pinned
 files:
@@ -88,10 +90,11 @@ export ANDROID_HOME="$HOME/android-sdk"
 ```
 
 It builds the same `src/` and the same root `AndroidManifest.xml`, which stays
-canonical for `build.sh`, plus the dependency-using `src-pairing/` and
-`src-autostart/` (see [Pairing](#pairing) and [Autostart](#autostart)). The
-package name, `versionCode`, `versionName`, `minSdk` and `targetSdk` are read
-from that manifest, so the two builds cannot disagree.
+canonical for `build.sh`, plus the dependency-using `src-pairing/`,
+`src-autostart/` and `src-control/` (see [Pairing](#pairing) and
+[Autostart](#autostart)). The package name, `versionCode`, `versionName`,
+`minSdk` and `targetSdk` are read from that manifest, so the two builds cannot
+disagree.
 Gradle stages a copy under `build-gradle/` with the attributes AGP owns removed;
 the staging is a DOM transformation, and `checkStagedManifest` fails the build if
 the result loses an activity, a permission or the control provider. Output goes
@@ -103,16 +106,17 @@ cannot update the other.
 
 ### Dependency policy
 
-`gradle/libs.versions.toml` owns AGP, `compileSdk`, `libadb-android` and
-`blackview-autostart`; no version is a string in `build.gradle.kts`.
-`blackview-autostart` comes from Maven Central; `libadb-android` is a JitPack
-artifact, so the build pins each one twice:
+`gradle/libs.versions.toml` owns AGP, `compileSdk`, `libadb-android`,
+`blackview-autostart` and `android-control-surface`; no version is a string in
+`build.gradle.kts`. `blackview-autostart` and `android-control-surface` come
+from Maven Central; `libadb-android` is a JitPack artifact, so the build pins
+each one twice:
 
 - `gradle/verification-metadata.xml` carries a SHA-256 for every artifact,
-  including `libadb-android`, its `spake2` transitive and
-  `blackview-autostart`. A re-published artifact fails the build instead of
-  entering it unnoticed; `checkDependencyPolicy` fails if either version loses
-  its component or AAR checksum.
+  including `libadb-android`, its `spake2` transitive, `blackview-autostart`
+  and `android-control-surface`. A re-published artifact fails the build
+  instead of entering it unnoticed; `checkDependencyPolicy` fails if any pinned
+  version loses its component or AAR checksum.
 - `gradle/vendor/` is a committed, project-controlled Maven repository holding
   both libadb modules. `settings.gradle.kts` resolves it first, so a fresh
   checkout needs no JitPack; `tools/vendor-libadb.sh` (re)creates it and refuses
