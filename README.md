@@ -27,9 +27,10 @@ Neither half can be solved by the app alone:
 ## Requirements
 
 - Android 10+ (network suggestions), tested on Android 15, unrooted.
-- Bootstrap APK (`build.sh`): `openjdk-17`, `aapt`, `d8`, `apksigner` (Termux
-  `aapt`, `apksigner` and `android-sdk`-style `d8` packages), plus an
-  `android.jar`.
+- Bootstrap APK (`build.sh`): the vendored `third_party/termux-apkbuild`, JDK
+  17+, and an Android SDK with platform 35 and build-tools 35.0.0 (`aapt2`,
+  `d8`, `zipalign`, `apksigner`); Termux's `aapt`/`d8`/`apksigner` packages and
+  an `android.jar` also work.
 - Canonical APK (`tools/termux-build.sh`): JDK 17+, Android SDK platform 35, and
   Termux's bionic `aapt2` (`pkg install aapt`). The wrapper pins Gradle 9.9.2
   and AGP 9.5.2.
