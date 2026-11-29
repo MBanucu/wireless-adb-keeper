@@ -9,6 +9,11 @@ import android.os.SystemClock;
 import android.os.UserManager;
 import android.util.Log;
 
+import io.github.mbanucu.termux.TermuxCommand;
+import io.github.mbanucu.termux.TermuxContract;
+import io.github.mbanucu.termux.TermuxIntentSpec;
+import io.github.mbanucu.termux.TermuxResult;
+
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -25,23 +30,23 @@ import java.util.concurrent.atomic.AtomicInteger;
  * fallback when the app key is not paired or the dependency-free build is
  * installed. Every decision — when to ask, how often, which transport can run
  * in the current user state — stays here. {@link PinTransport} is the seam.
+ * The {@code RUN_COMMAND} shape and the result parser come from
+ * {@code io.github.mbanucu:termux-run-command:0.1.0} and
+ * {@code io.github.mbanucu:termux-result:0.1.0}; only the script name, the
+ * result service and the decisions are this app's.
  */
 public final class PinnedPort {
     public static final int PORT = 5555;
 
-    private static final String TERMUX_PKG = "com.termux";
-    private static final String TERMUX_PERM = "com.termux.permission.RUN_COMMAND";
-    private static final String RUN_ACTION = "com.termux.RUN_COMMAND";
-    private static final String RUN_SERVICE = "com.termux.app.RunCommandService";
     /**
-     * Termux &ge; 0.109 sends the result to this PendingIntent. The extra name
-     * and the bundle keys inside the result are from TermuxConstants; see
-     * {@link TermuxResultService} and the RUN_COMMAND wiki page.
+     * The Termux-side script name. The instruction, permission, service and
+     * result keys come from {@code io.github.mbanucu:termux-*}; this checkout
+     * still owns where the script lives and what it is called.
      */
-    private static final String EXTRA_PENDING_INTENT = "com.termux.RUN_COMMAND_PENDING_INTENT";
-    private static final String TERMUX_HOME = "/data/data/com.termux/files/home";
+    static final String SCRIPT_NAME = "pin-adb-port.sh";
     /** Copied there by the checkout's install step; see README. */
-    private static final String SCRIPT = TERMUX_HOME + "/wireless-adb-keeper/pin-adb-port.sh";
+    private static final String SCRIPT =
+            TermuxContract.DEFAULT_HOME + "/wireless-adb-keeper/" + SCRIPT_NAME;
 
     /** Asked again only after this long, so a stuck adbd is not hammered. */
     private static final long MIN_INTERVAL_MS = 30_000L;
@@ -113,7 +118,7 @@ public final class PinnedPort {
 
     public static boolean hasTermux(Context c) {
         try {
-            c.getPackageManager().getPackageInfo(TERMUX_PKG, 0);
+            c.getPackageManager().getPackageInfo(TermuxContract.PACKAGE, 0);
             return true;
         } catch (Exception e) {
             return false;
@@ -125,7 +130,8 @@ public final class PinnedPort {
     }
 
     private static boolean hasTermuxPermission(Context c) {
-        return c.checkSelfPermission(TERMUX_PERM) == PackageManager.PERMISSION_GRANTED;
+        return c.checkSelfPermission(TermuxContract.PERMISSION_RUN_COMMAND)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     /** Runs a Termux script on the app's behalf; used by {@link WifiRadio}. */
@@ -153,7 +159,7 @@ public final class PinnedPort {
             noteProbeFallback(c);
             TermuxResult r = lastResult;
             String state;
-            if (isFresh(r) && r.isPinScript() && r.ok()) {
+            if (isFresh(r) && r.isScript(SCRIPT_NAME) && r.ok()) {
                 state = setState("listening on " + PORT + "; script " + r.summary());
             } else {
                 state = setState("listening on " + PORT);
@@ -189,14 +195,16 @@ public final class PinnedPort {
         }
         if (!usable) {
             noteVerbose(c, "tick port=closed termux=no_permission action=no_permission");
-            String fix = PermissionAudit.grantCommand(c.getPackageName(), TERMUX_PERM);
-            String state = setState("closed (grant " + TERMUX_PERM + "; fix: " + fix + ")");
+            String fix = PermissionAudit.grantCommand(
+                    c.getPackageName(), TermuxContract.PERMISSION_RUN_COMMAND);
+            String state = setState("closed (grant "
+                    + TermuxContract.PERMISSION_RUN_COMMAND + "; fix: " + fix + ")");
             journal(c, "warn", "pin.no_permission",
                     "Termux RUN_COMMAND not granted; fix: " + fix);
             return state;
         }
         TermuxResult fresh = lastResult;
-        if (isFresh(fresh) && fresh.isPinScript()
+        if (isFresh(fresh) && fresh.isScript(SCRIPT_NAME)
                 && DiagReasons.pinReason(fresh) == DiagReasons.PinReason.OK) {
             // The one case the result cannot see: the script completed but the
             // socket still does not answer. The probe stays the authority.
@@ -235,7 +243,7 @@ public final class PinnedPort {
             journal(c, "warn", "pin.run_refused",
                     "Termux RUN_COMMAND was refused; set allow-external-apps=true in"
                             + " ~/.termux/termux.properties and check "
-                            + TERMUX_PERM);
+                            + TermuxContract.PERMISSION_RUN_COMMAND);
         } else {
             noteVerbose(c, "tick port=closed termux=usable action=asked");
             journal(c, "info", "pin.waiting",
@@ -266,7 +274,7 @@ public final class PinnedPort {
      */
     private static String closedState(String base) {
         TermuxResult r = lastResult;
-        if (!isFresh(r) || !r.isPinScript()) return base;
+        if (!isFresh(r) || !r.isScript(SCRIPT_NAME)) return base;
         return base + "; script " + r.uiLine();
     }
 
@@ -282,12 +290,12 @@ public final class PinnedPort {
      * only repeats the same reason.
      */
     static void recordResult(Context c, TermuxResult r) {
-        if (r == null || !r.isPinScript()) return;
+        if (r == null || !r.isScript(SCRIPT_NAME)) return;
         lastResult = r;
         synchronized (LOCK) {
             lastResultAt = SystemClock.elapsedRealtime();
         }
-        if (r.reportsPinned()) {
+        if (r.reports("pinned")) {
             setState("listening on " + PORT + "; script " + r.summary());
         } else {
             setState("closed; script " + r.uiLine());
@@ -416,17 +424,21 @@ public final class PinnedPort {
     }
 
     private static boolean askTermux(Context c, String script) {
-        Intent intent = new Intent();
-        intent.setClassName(TERMUX_PKG, RUN_SERVICE);
-        intent.setAction(RUN_ACTION);
-        intent.putExtra("com.termux.RUN_COMMAND_PATH", script);
-        intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[0]);
-        intent.putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME);
-        intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
-        // 0 = do not touch sessions, the script runs without a terminal.
-        intent.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+        // The published library owns the component, action and extras. The
+        // pending intent stays here: it is this app's result service, and using
+        // the command's callback overload would move delivery into the
+        // library's own service and change the pre-unlock fallback.
+        Intent intent = TermuxCommand.builder(c)
+                .script(script)
+                .workdir(TermuxContract.DEFAULT_HOME)
+                .background(true)
+                // 0 = do not touch sessions, the script runs without a terminal.
+                .sessionAction(0)
+                .build()
+                .build();
         // Without this, the only evidence is a port probe after the fact.
-        intent.putExtra(EXTRA_PENDING_INTENT, resultPendingIntent(c, script));
+        intent.putExtra(TermuxIntentSpec.EXTRA_PENDING_INTENT,
+                resultPendingIntent(c, script));
         if (!supportsResult(c)) {
             logOldTermux(c);
         }
@@ -460,9 +472,7 @@ public final class PinnedPort {
 
     /** Termux 0.109 added the result bundle; older builds ignore the extra. */
     private static boolean supportsResult(Context c) {
-        String version = termuxVersion(c);
-        int minor = minorOf(version);
-        return minor < 0 || minor >= 109;
+        return TermuxContract.supportsResult(termuxVersion(c));
     }
 
     private static void logOldTermux(Context c) {
@@ -476,23 +486,9 @@ public final class PinnedPort {
 
     private static String termuxVersion(Context c) {
         try {
-            return c.getPackageManager().getPackageInfo(TERMUX_PKG, 0).versionName;
+            return c.getPackageManager().getPackageInfo(TermuxContract.PACKAGE, 0).versionName;
         } catch (Exception e) {
             return "unknown";
-        }
-    }
-
-    /** "0.118.1" and "0.109" both mean 118 and 109; -1 when unparseable. */
-    static int minorOf(String version) {
-        if (version == null) return -1;
-        String[] parts = version.split("\\.");
-        if (parts.length < 2) return -1;
-        String digits = parts[1].replaceAll("[^0-9].*$", "");
-        if (digits.isEmpty()) return -1;
-        try {
-            return Integer.parseInt(digits);
-        } catch (NumberFormatException e) {
-            return -1;
         }
     }
 }

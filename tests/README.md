@@ -32,8 +32,9 @@ say which is which:
 | `AdbProbe.java` | Manual ADB client probe: handshake, pubkey, and the `--tcpip` re-pin measurement | phone with adbd on `127.0.0.1:5555` · `./gradlew probeAdb` |
 | `DiagProbe.java` | Fake passphrase, token and pairing code through the real journal append path; fails if a canary reaches the file | host · `./gradlew probe` |
 | `TokenProbe.java` | `android-control-surface` `ControlToken` round-trip, the same store the app uses | host · `./gradlew probeToken` |
-| `ResultProbe.java` | `TermuxResult` formatting | host · `./gradlew probeResult` |
+| `ResultProbe.java` | `termux-result` `TermuxResult` formatting | host · `./gradlew probeResult` |
 | `result-contract.sh` | The scripts' final `RESULT` line and their exit codes, against a fake adb, plus the `scripts/` layout, shim checks and the one-control-surface guard | host · `bash tools/result-contract.sh` |
+| `termux-libs-test.sh` | The vendored `termux-result`/`termux-run-command` 0.1.0 pin: recorded hashes, `VERSION`, `build.sh` wiring, and no second parser in `src/`. The byte comparison against the resolved artifacts is `verifyVendoredTermux` in `build.gradle.kts` | host · `./gradlew probeTermuxLibs verifyVendoredTermux` |
 | `scripts-layout-test.sh` | Every moved runtime script exists and is executable; every root shim is deprecated and reaches its target; no shell file or doc calls a root path as an entry point | host |
 | `build-tooling-test.sh` | The wrapper hash guard and the Termux wrapper's environment handling; no SDK, Gradle or network | host · `./gradlew probeBuildTooling` |
 | `device-tooling-test.sh` | `tests/device.sh` and `tests/device/lib.sh` with a stateful fake adb, a fake `capture` and fake artifacts | host |
@@ -209,7 +210,8 @@ They need the jar to compile, like the app itself; the suites over pure classes
 (`DiagFormat`, `DiagJournal`, `DiagRetention`, `DiagRotation`, `DiagSnapshot`,
 `DiagReasons`, `PermissionAudit`, `SuggestionRecord`, `SuggestionRegistry`,
 `ProfileTable`, `Selection`, `NetworkRows`, `Backoff`, `EnsureDecision`,
-`ControlArgs`, `Base64Codec`, `Provider`, `TermuxResult`, `VerboseLog`) do not.
+`ControlArgs`, `Base64Codec`, `Provider`, `TermuxResult` (the library's, in the vendored
+`termux-result` jar), `VerboseLog`) do not.
 
 The store suite's migration fixture is `unit/fixtures/local_wifi.xml`, shaped
 like a real pre-profiles `shared_prefs/local_wifi.xml`: the legacy `ssid`, the

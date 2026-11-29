@@ -1,12 +1,15 @@
 package io.github.mbanucu.wirelessadbkeeper;
 
+import io.github.mbanucu.termux.TermuxResult;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Host-side probe for {@link TermuxResult}: the last {@code RESULT} line wins,
- * success needs exit code 0 and Termux's own {@code err == -1}, and a missing
- * line is explained rather than treated as success.
+ * Host-side probe for the published {@link TermuxResult} parser: the last
+ * {@code RESULT} line wins, success needs exit code 0 and Termux's own
+ * {@code err == -1}, and a missing line is explained rather than treated as
+ * success.
  *
  * <p>The Android half - receiving the bundle from Termux, the service and the
  * Status page - needs a phone. The scripts' half is checked by
@@ -49,9 +52,9 @@ public final class ResultProbe {
                 "RESULT skipped=running\n", "", 0, -1, "", 13L);
         failures += check("a skipped pin is not an error", skipped.ok());
         failures += check("a skipped pin does not claim the port is listening",
-                !skipped.reportsPinned());
-        failures += check("a real pin reports the port", pinned.reportsPinned()
-                && !failed.reportsPinned());
+                !skipped.reports("pinned"));
+        failures += check("a real pin reports the port", pinned.reports("pinned")
+                && !failed.reports("pinned"));
 
         TermuxResult crlf = TermuxResult.parse("wifi-on.sh",
                 "wifi_on=1\r\nRESULT wifi=on\r\n", "", 0, -1, "", 4L);
@@ -99,9 +102,9 @@ public final class ResultProbe {
 
         failures += check("a script path with a directory is still recognised",
                 TermuxResult.parse("/data/data/com.termux/files/home/wireless-adb-keeper/pin-adb-port.sh",
-                        "RESULT pinned=5555\n", "", 0, -1, "", 12L).isPinScript());
+                        "RESULT pinned=5555\n", "", 0, -1, "", 12L).isScript("pin-adb-port.sh"));
         failures += check("wifi-on.sh is recognised",
-                crlf.isWifiScript());
+                crlf.isScript("wifi-on.sh"));
 
         System.out.println(failures == 0 ? "OK" : failures + " check(s) failed");
         System.exit(failures == 0 ? 0 : 1);

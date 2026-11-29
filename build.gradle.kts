@@ -13,6 +13,7 @@
 // permission.
 
 import java.io.File
+import java.security.MessageDigest
 import java.util.Properties
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
@@ -345,6 +346,12 @@ abstract class CheckDependencyPolicy : DefaultTask() {
     abstract val androidControlSurfaceVersion: Property<String>
 
     @get:Input
+    abstract val termuxResultVersion: Property<String>
+
+    @get:Input
+    abstract val termuxRunCommandVersion: Property<String>
+
+    @get:Input
     abstract val generatingMetadata: Property<Boolean>
 
     @get:InputFiles
@@ -370,12 +377,18 @@ abstract class CheckDependencyPolicy : DefaultTask() {
         }
         val text = metadata.readText()
         val dependencies = listOf(
-            Triple("com.github.MuntashirAkon", "libadb-android", libadbVersion.get()),
-            Triple("io.github.mbanucu", "blackview-autostart", blackviewAutostartVersion.get()),
+            Triple("com.github.MuntashirAkon", "libadb-android", libadbVersion.get()) to "aar",
+            Triple("io.github.mbanucu", "blackview-autostart",
+                blackviewAutostartVersion.get()) to "aar",
             Triple("io.github.mbanucu", "android-control-surface",
-                androidControlSurfaceVersion.get()),
+                androidControlSurfaceVersion.get()) to "aar",
+            Triple("io.github.mbanucu", "termux-result",
+                termuxResultVersion.get()) to "jar",
+            Triple("io.github.mbanucu", "termux-run-command",
+                termuxRunCommandVersion.get()) to "aar",
         )
-        for ((group, name, version) in dependencies) {
+        for ((coordinate, extension) in dependencies) {
+            val (group, name, version) = coordinate
             val component = "group=\"$group\" name=\"$name\" version=\"$version\""
             if (!text.contains(component)) {
                 throw GradleException(
@@ -384,15 +397,17 @@ abstract class CheckDependencyPolicy : DefaultTask() {
                         "gradle/libs.versions.toml."
                 )
             }
-            val artifact = "$name-$version.aar"
+            val artifact = "$name-$version.$extension"
             if (!text.contains(artifact)) {
                 throw GradleException("${metadata} has no checksum for $artifact")
             }
         }
         logger.lifecycle(
             "dependency policy: libadb-android ${libadbVersion.get()}, " +
-                "blackview-autostart ${blackviewAutostartVersion.get()} and " +
-                "android-control-surface ${androidControlSurfaceVersion.get()} " +
+                "blackview-autostart ${blackviewAutostartVersion.get()}, " +
+                "android-control-surface ${androidControlSurfaceVersion.get()}, " +
+                "termux-result ${termuxResultVersion.get()} and " +
+                "termux-run-command ${termuxRunCommandVersion.get()} " +
                 "have verification checksums"
         )
     }
@@ -433,6 +448,8 @@ val checkDependencyPolicy = tasks.register<CheckDependencyPolicy>("checkDependen
     libadbVersion.set(libs.versions.libadb)
     blackviewAutostartVersion.set(libs.versions.blackview.autostart)
     androidControlSurfaceVersion.set(libs.versions.android.control.surface)
+    termuxResultVersion.set(libs.versions.termux.result)
+    termuxRunCommandVersion.set(libs.versions.termux.run.command)
     generatingMetadata.set(gradle.startParameter.writeDependencyVerifications.isNotEmpty())
     verificationMetadata.from(layout.projectDirectory.file("gradle/verification-metadata.xml"))
 }
@@ -504,6 +521,12 @@ dependencies {
     // dependencies and classes.jar has no kotlin.* classes, so unlike
     // blackview-autostart it needs no exclusion.
     implementation(libs.android.control.surface)
+    // Termux's RUN_COMMAND extras, PendingIntent and result bundle. Unlike the
+    // control surface these are also used by build.sh, which compiles src/
+    // against the byte-identical vendored pin under third_party/termux-libs;
+    // here Gradle resolves the published artifacts instead.
+    implementation(libs.termux.result)
+    implementation(libs.termux.run.command)
 }
 
 tasks.named("preBuild") {
@@ -564,6 +587,12 @@ val probeClasses = layout.buildDirectory.dir("probe/classes")
 val probeLibrary = layout.buildDirectory.file("probe/lib/android-control-surface.jar")
 val bootClasspath = androidComponents.sdkComponents.bootClasspath
 
+// The same bytes build.sh compiles against and dexes, read from the pin so a
+// bump touches VERSION and the two jars rather than this script.
+val termuxLibs = layout.projectDirectory.dir("third_party/termux-libs")
+val termuxLibVersion = termuxLibs.file("VERSION").asFile.readText().trim()
+val vendoredTermuxResult = termuxLibs.file("termux-result-$termuxLibVersion.jar")
+
 // A plain JavaCompile cannot read a class from inside an AAR; AGP unpacks it
 // only for its own Android compile tasks. TokenProbe exercises the library's
 // ControlToken (plain java.*), so extract that one classes.jar for the probe
@@ -584,6 +613,95 @@ val extractProbeControlSurface = tasks.register<ExtractClassesJar>("extractProbe
     outputDir.set(layout.buildDirectory.dir("probe/lib"))
 }
 
+/**
+ * Compares the vendored Termux artifacts with what Gradle resolved from Maven
+ * Central. build.sh has no dependency resolution, so the bytes in
+ * {@code third_party/termux-libs} are the only copy it sees; drift between them
+ * and 0.1.0 would make the bootstrap run different code from the Gradle APK.
+ */
+@DisableCachingByDefault(because = "Compares vendored bytes with resolved artifacts")
+abstract class VerifyVendoredTermux : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val artifacts: ConfigurableFileCollection
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val vendoredDir: DirectoryProperty
+
+    @TaskAction
+    fun verify() {
+        val dir = vendoredDir.get().asFile
+        val version = File(dir, "VERSION").readText().trim()
+        val resolved = artifacts.files
+        val resultJar = resolved.firstOrNull { it.name == "termux-result-$version.jar" }
+            ?: throw GradleException("resolved artifacts have no termux-result-$version.jar")
+        val commandAar = resolved.firstOrNull { it.name == "termux-run-command-$version.aar" }
+            ?: throw GradleException("resolved artifacts have no termux-run-command-$version.aar")
+
+        val vendoredResult = File(dir, "termux-result-$version.jar")
+        val vendoredClasses = File(dir, "termux-run-command-$version-classes.jar")
+        if (sha256(vendoredResult) != sha256(resultJar)) {
+            throw GradleException(
+                "third_party/termux-libs/termux-result-$version.jar does not match " +
+                    "Maven Central; re-vendor it (docs/build.md) instead of editing it"
+            )
+        }
+        val commands = ZipFile(commandAar).use { zip ->
+            val entry = zip.getEntry("classes.jar")
+                ?: throw GradleException("$commandAar has no classes.jar")
+            zip.getInputStream(entry).use { input ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+                digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            }
+        }
+        if (commands != sha256(vendoredClasses)) {
+            throw GradleException(
+                "third_party/termux-libs/termux-run-command-$version-classes.jar does not " +
+                    "match the AAR from Maven Central; re-vendor it (docs/build.md)"
+            )
+        }
+        logger.lifecycle("termux vendor pin: $version matches Maven Central")
+    }
+
+    /** SHA-256 of a file, lowercase hex. */
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+}
+
+val probeTermuxArtifacts = configurations.create("probeTermuxArtifacts") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+dependencies {
+    probeTermuxArtifacts(libs.termux.result)
+    probeTermuxArtifacts(libs.termux.run.command)
+}
+
+val verifyVendoredTermux = tasks.register<VerifyVendoredTermux>("verifyVendoredTermux") {
+    group = "verification"
+    description = "Fails when third_party/termux-libs drifts from the resolved 0.1.0 artifacts."
+    artifacts.from(probeTermuxArtifacts)
+    vendoredDir.set(termuxLibs)
+}
+
 val compileProbes = tasks.register<JavaCompile>("compileProbes") {
     group = "verification"
     description = "Compiles tools/*.java and the src classes they exercise."
@@ -598,9 +716,8 @@ val compileProbes = tasks.register<JavaCompile>("compileProbes") {
         file("src/io/github/mbanucu/wirelessadbkeeper/DiagJournal.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/DiagRetention.java"),
         file("src/io/github/mbanucu/wirelessadbkeeper/DiagRotation.java"),
-        file("src/io/github/mbanucu/wirelessadbkeeper/TermuxResult.java"),
     )
-    classpath = files(bootClasspath, probeLibrary)
+    classpath = files(bootClasspath, probeLibrary, vendoredTermuxResult)
     destinationDirectory.set(probeClasses)
     sourceCompatibility = "17"
     targetCompatibility = "17"
@@ -618,10 +735,16 @@ val probeToken = tasks.register<JavaExec>("probeToken") {
 
 val probeResult = tasks.register<JavaExec>("probeResult") {
     group = "verification"
-    description = "Runs ResultProbe (TermuxResult); needs no device."
+    description = "Runs ResultProbe (termux-result TermuxResult); needs no device."
     dependsOn(compileProbes)
-    classpath = files(probeClasses, bootClasspath)
+    classpath = files(probeClasses, bootClasspath, vendoredTermuxResult)
     mainClass.set("io.github.mbanucu.wirelessadbkeeper.ResultProbe")
+}
+
+val probeTermuxLibs = tasks.register<Exec>("probeTermuxLibs") {
+    group = "verification"
+    description = "Checks the vendored termux-libs pin and the bootstrap wiring; needs no device."
+    commandLine("bash", layout.projectDirectory.file("tools/termux-libs-test.sh").asFile.absolutePath)
 }
 
 val probeDiag = tasks.register<JavaExec>("probeDiag") {
@@ -711,6 +834,8 @@ tasks.register("probe") {
         probeDiag,
         probeToken,
         probeResult,
+        probeTermuxLibs,
+        verifyVendoredTermux,
         probeScripts,
         probeBuildTooling,
         checkAdbHarness,
@@ -722,8 +847,8 @@ tasks.register("probe") {
 // named; that keeps `./gradlew test` meaningful even though there is no JUnit
 // dependency to run.
 tasks.matching { it.name == "test" }.configureEach {
-    dependsOn(checkStagedManifest, checkDependencyPolicy, probeUnit, probeDiag, probeToken, probeResult, probeScripts, probeBuildTooling, checkAdbHarness)
+    dependsOn(checkStagedManifest, checkDependencyPolicy, probeUnit, probeDiag, probeToken, probeResult, probeTermuxLibs, verifyVendoredTermux, probeScripts, probeBuildTooling, checkAdbHarness)
 }
 tasks.named("check") {
-    dependsOn(checkStagedManifest, checkDependencyPolicy, probeUnit, probeDiag, probeToken, probeResult, probeScripts, probeBuildTooling, checkAdbHarness)
+    dependsOn(checkStagedManifest, checkDependencyPolicy, probeUnit, probeDiag, probeToken, probeResult, probeTermuxLibs, verifyVendoredTermux, probeScripts, probeBuildTooling, checkAdbHarness)
 }

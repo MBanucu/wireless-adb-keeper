@@ -21,6 +21,15 @@
   receiver but answers every method with `error=<method> is not built into this
   APK ...`, never `NoClassDefFoundError` and never a silent success. Use the
   Gradle APK for `scripts/keeper.sh` and `scripts/keeperctl.sh`.
+- Termux result parsing and the `RUN_COMMAND` intent belong to
+  `io.github.mbanucu:termux-result:0.1.0` and
+  `io.github.mbanucu:termux-run-command:0.1.0`. The Gradle APK resolves them
+  from Maven Central; the dependency-free `build.sh` APK takes its result
+  parsing and intent building from byte-identical copies vendored under
+  `third_party/termux-libs`, so pinning keeps working with no network. Those
+  copies are pinned by `VERSION` and `SHA256SUMS`;
+  [Build](build.md#updating-the-vendored-termux-libraries) is the update
+  procedure. Do not edit them in place.
 - `WifiNetworkSpecifier` (local-only mode) always needs a tap. Both modes need the saved
   passphrase unless the network is open or enhanced open (OWE).
 - The TCP scan misses the live port if another scan runs at the same time — hence the

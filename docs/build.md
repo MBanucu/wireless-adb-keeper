@@ -15,7 +15,7 @@ There are two builds, and the difference is a contract, not an accident:
 | build | command | APK | feature set | needs |
 | --- | --- | --- | --- | --- |
 | **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path, pairing (`src-pairing`, `libadb-android`), in-app DokeOS autostart (`src-autostart`, `blackview-autostart`) and the full control surface (`src-control`, `android-control-surface`) | JDK 17+, Android SDK 35, Termux `aapt2` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only: no dependency, no native library, no pairing, no in-app autostart, no control library (provider/receiver answer an explicit not-built error) | the vendored `third_party/termux-apkbuild`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
+| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only, with the published Termux parser/intent from the vendored 0.1.0 pin: no dependency resolution, no native library, no pairing, no in-app autostart, no control library (provider/receiver answer an explicit not-built error) | the vendored `third_party/termux-apkbuild` and `third_party/termux-libs`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
 
 Gradle is canonical because it is the complete app. `build.sh` remains the
 dependency-free bootstrap: it must keep working with no network, no Gradle and
@@ -42,16 +42,27 @@ minSdk: the wrapper does not pass `--min-sdk`, so the tool reads
 `android:minSdkVersion` from it instead of hardcoding an API level, and a
 `minSdk` bump cannot leave the dex behind.
 
-This build has no dependency resolution at all. It therefore cannot resolve
-`libadb-android`, `blackview-autostart` or `android-control-surface`; it
-compiles `src/` only, so there is no pairing screen, **no in-app DokeOS
-autostart grant**, and **no working control surface**. That is deliberate
-(#113, #68): the alternative is a second copy of the screen walk or of the uid
-gate and token, which is the duplication the libraries exist to remove. The
-control call answers explicitly that the requested method is not built into this
-APK, and `scripts/install.sh --autostart` falls back to the pinned CLI.
-[Install](install.md#the-dokeos-autostart-row) describes the fallback;
-[Limits](limits.md) lists the reduced feature set.
+This build has no dependency resolution at all: no Gradle, no Maven, no
+network. It therefore cannot resolve `libadb-android`, `blackview-autostart` or
+`android-control-surface`; it compiles `src/` only, so there is no pairing
+screen, **no in-app DokeOS autostart grant**, and **no working control surface**.
+That is deliberate (#113, #68): the alternative is a second copy of the screen
+walk or of the uid gate and token, which is the duplication the libraries exist
+to remove. The control call answers explicitly that the requested method is not
+built into this APK, and `scripts/install.sh --autostart` falls back to the
+pinned CLI. [Install](install.md#the-dokeos-autostart-row) describes the
+fallback; [Limits](limits.md) lists the reduced feature set.
+
+It does use the published Termux library. `src/` builds the `RUN_COMMAND`
+intent and parses the result through `io.github.mbanucu:termux-result:0.1.0` and
+`io.github.mbanucu:termux-run-command:0.1.0`, and `build.sh` puts the
+byte-identical copies from `third_party/termux-libs` on the javac classpath and
+in the dex. (It unpacks both into one throwaway jar first: the pinned
+`termux-apkbuild` 1.2.1 joins repeated `--classpath` entries with `:`, which
+`d8` 8.6 reads as a single missing file. The vendored jars are not modified.)
+This is the one library the bootstrap needs for a real feature — pinning — so
+it cannot be a not-built stub. The copies are a vendored pin, not a fork:
+nothing in `src/` duplicates the parser or the intent extras.
 
 To re-vendor, check out the tag next to this checkout and copy over the pinned
 files:
@@ -68,6 +79,54 @@ bash build.sh                       # the APK shape must be unchanged
 `build.sh`. A hosted `bootstrap` CI job checks the pin, runs `bash build.sh` on
 a plain Linux runner and verifies the APK, so the shared tool, not a copy, is
 what CI builds.
+
+#### Updating the vendored Termux libraries
+
+`third_party/termux-libs` holds the bytes `build.sh` compiles against:
+
+| file | what it is |
+| --- | --- |
+| `VERSION` | the release the next two files came from, currently `0.1.0` |
+| `termux-result-0.1.0.jar` | the `termux-result` JAR, byte-identical to Maven Central |
+| `termux-run-command-0.1.0-classes.jar` | `classes.jar` from the `termux-run-command` AAR, byte-identical to the entry inside the AAR |
+| `SHA256SUMS` | `sha256sum -c` lines for both jars |
+
+The AAR itself is not vendored: `build.sh` does not merge manifests or resolve
+Android resources (the 0.1.0 AAR has no `res/` at all), it only needs the
+classes. The app keeps its own
+`TermuxResultService` and `PendingIntent`, so the library's service declaration
+and manifest are not part of the bootstrap.
+
+To move the pin:
+
+```bash
+# 1. Change both versions in gradle/libs.versions.toml, then let Gradle fetch
+#    them. verifyVendoredTermux fails until step 2 has produced matching bytes.
+./gradlew verifyVendoredTermux
+
+# 2. Re-vendor the two files (same names, new version).
+v=0.1.0
+base=https://repo1.maven.org/maven2/io/github/mbanucu
+curl -fsSL "$base/termux-result/$v/termux-result-$v.jar" \
+    -o "third_party/termux-libs/termux-result-$v.jar"
+curl -fsSL "$base/termux-run-command/$v/termux-run-command-$v.aar" \
+    -o "/tmp/termux-run-command-$v.aar"
+unzip -p "/tmp/termux-run-command-$v.aar" classes.jar \
+    > "third_party/termux-libs/termux-run-command-$v-classes.jar"
+printf '%s\n' "$v" > third_party/termux-libs/VERSION
+# Delete the previous version's jars, then rebuild the recorded hashes.
+( cd third_party/termux-libs && sha256sum termux-*.jar > SHA256SUMS )
+
+# 3. Prove the pin, the bootstrap and the app.
+bash tools/termux-libs-test.sh
+./gradlew verifyVendoredTermux probe
+bash build.sh
+```
+
+`verifyVendoredTermux` resolves the same coordinates Gradle compiles against
+and fails if the vendored JAR or the AAR's `classes.jar` differ by one byte;
+`tools/termux-libs-test.sh` is the offline half (recorded hashes, build.sh
+wiring, no second parser). Never edit a vendored jar in place.
 
 ### Canonical Gradle build
 
@@ -107,16 +166,17 @@ cannot update the other.
 ### Dependency policy
 
 `gradle/libs.versions.toml` owns AGP, `compileSdk`, `libadb-android`,
-`blackview-autostart` and `android-control-surface`; no version is a string in
+`blackview-autostart`, `android-control-surface`, `termux-result` and
+`termux-run-command`; no version is a string in
 `build.gradle.kts`. `blackview-autostart` and `android-control-surface` come
 from Maven Central; `libadb-android` is a JitPack artifact, so the build pins
 each one twice:
 
 - `gradle/verification-metadata.xml` carries a SHA-256 for every artifact,
-  including `libadb-android`, its `spake2` transitive, `blackview-autostart`
-  and `android-control-surface`. A re-published artifact fails the build
+  including `libadb-android`, its `spake2` transitive, `blackview-autostart`,
+  `android-control-surface`, `termux-result` and `termux-run-command`. A re-published artifact fails the build
   instead of entering it unnoticed; `checkDependencyPolicy` fails if any pinned
-  version loses its component or AAR checksum.
+  version loses its component or artifact checksum.
 - `gradle/vendor/` is a committed, project-controlled Maven repository holding
   both libadb modules. `settings.gradle.kts` resolves it first, so a fresh
   checkout needs no JitPack; `tools/vendor-libadb.sh` (re)creates it and refuses
@@ -148,7 +208,9 @@ app's `android.jar`, so neither needs a hand-written `javac` line:
 ```bash
 ./gradlew probeUnit   # the tests/unit suites, no device, no JUnit
 ./gradlew probe       # probeUnit, build/manifest checks and the host probes
-./gradlew probeResult # TermuxResult: the RESULT-line parser, no device
+./gradlew probeResult # termux-result TermuxResult: the RESULT-line parser, no device
+./gradlew probeTermuxLibs # the vendored termux-libs 0.1.0 pin and build.sh wiring
+./gradlew verifyVendoredTermux # the vendored bytes against the resolved artifacts
 ./gradlew probeScripts # the scripts and tests/device.sh with a fake adb
 ./gradlew probeDeviceTooling # tests/device.sh: flags, recording, artifacts, restore
 ./gradlew probeBuildTooling # wrapper hash guard and the Termux script's env handling

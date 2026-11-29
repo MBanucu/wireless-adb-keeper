@@ -8,7 +8,8 @@ Update the caller instead of relying on them.
 
 `build.sh` stays at the repository root: it is the dependency-free bootstrap
 and the CI `bootstrap` job runs `bash build.sh` there. `tools/` stays as the
-host-side tooling directory.
+host-side tooling directory; `tools/termux-libs-test.sh` checks the vendored
+Termux 0.1.0 pin and the bootstrap wiring.
 
 ## Entry points
 

@@ -44,7 +44,13 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   explicit not-built error there.
 - `PinnedPort` — probes `127.0.0.1:5555` every 10 seconds and, when nothing listens, asks
   Termux to run `scripts/pin-adb-port.sh` through Termux's own `RUN_COMMAND` API. All the
-  decisions (when to ask, how often, whether Termux is usable) live here.
+  decisions (when to ask, how often, whether Termux is usable) live here; the
+  intent extras, the result bundle keys and the parser come from
+  `io.github.mbanucu:termux-result:0.1.0` /
+  `io.github.mbanucu:termux-run-command:0.1.0`. The Gradle APK resolves those
+  from Maven Central, and `build.sh` uses the byte-identical vendored pin under
+  `third_party/termux-libs`, so the Termux fallback behaves the same in both
+  APKs.
 - `WifiRadio` — switches the Wi-Fi radio on. Apps lost that right in Android 10, so the
   Gradle build sends `shell:svc wifi enable` over the app's trusted TLS key. Termux's
   `scripts/wifi-on.sh` stays as the fallback for an unpaired install and for `build.sh`, and

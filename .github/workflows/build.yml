@@ -160,6 +160,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           ( cd third_party/termux-apkbuild && sha256sum -c SHA256SUMS )
+          ( cd third_party/termux-libs && sha256sum -c SHA256SUMS )
 
       - name: Build the bootstrap APK
         run: bash build.sh
@@ -194,6 +195,17 @@ jobs:
           for component in ControlProvider ControlReceiver; do
             grep -q "Class descriptor.*Lio/github/mbanucu/wirelessadbkeeper/$component;" "$dex"
           done
+          # #68: the Termux result parser and intent builder are the published
+          # library, but the bootstrap dexes the vendored 0.1.0 pin instead of a
+          # local copy. Both classes must be there, and the app must not have
+          # grown its own parser back.
+          for component in TermuxResult TermuxCommand; do
+            grep -q "Class descriptor.*Lio/github/mbanucu/termux/$component;" "$dex"
+          done
+          if grep -q "Class descriptor.*Lio/github/mbanucu/wirelessadbkeeper/TermuxResult;" "$dex"; then
+            echo "the bootstrap APK contains a local TermuxResult copy" >&2
+            exit 1
+          fi
           "$SDK/build-tools/35.0.0/dexdump" -d wifidebug.apk > "$dex"
           grep -q "is not built into this APK" "$dex"
 
