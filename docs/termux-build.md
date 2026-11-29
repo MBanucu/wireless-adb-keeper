@@ -40,9 +40,25 @@ Verified on 2026-11-24 on Termux aarch64 / Android 15, unrooted, with
 | bootstrap | `./build.sh` | `wifidebug.apk` | no | none |
 
 `build.sh` exists for the phone that has no network, no Gradle and no SDK
-configuration. It uses `javac`, `d8` and `aapt`, and the root
-`AndroidManifest.xml` as both the packaging manifest and the source of
-`--min-api`. It must keep working when the Gradle path cannot.
+configuration. Its aapt2/javac/d8/package/sign pipeline is
+`third_party/termux-apkbuild`, vendored verbatim and pinned at v1.2.1 by
+`VERSION` and `SHA256SUMS`; the wrapper passes `src/`, `res/`, `--release 8` and
+the repository's `debug.keystore`, and lets the tool read
+`android:minSdkVersion` from the root `AndroidManifest.xml` (the same file aapt2
+links) for the dex's `--min-api`. It must keep working when the Gradle path
+cannot.
+
+Re-vendor after a tool release with the tag's own script, then rebuild:
+
+```bash
+git -C ../termux-apkbuild checkout v1.2.1
+../termux-apkbuild/bin/apkbuild-vendor third_party/termux-apkbuild
+bash build.sh
+```
+
+`tests/test_apkbuild.py` checks the pin, the four-file copy and that no build
+step grew back into `build.sh`; a hosted `bootstrap` CI job runs that test, the
+checksums and `bash build.sh` on a plain Linux runner.
 
 Gradle is canonical for everything else, including the pairing screen. It reads
 the same package, `versionCode`, `versionName`, `minSdk` and `targetSdk` from the
@@ -157,7 +173,7 @@ and the argument passing without a device, SDK or Gradle.
 | `hiddenapibypass` | the hidden-API exemption alias used during pairing |
 
 The Android package and version still come from `AndroidManifest.xml`, which
-`build.sh` also feeds to `aapt`. That is deliberate: the manifest is the one
+`build.sh` also links with aapt2. That is deliberate: the manifest is the one
 file both builds read, and moving the version into the catalog would make
 `build.sh` depend on the catalog (or duplicate it).
 
@@ -371,12 +387,17 @@ cannot reproduce a Termux aapt2 failure.
 
 ## CI and the on-device job
 
-`.github/workflows/build.yml` has two jobs:
+`.github/workflows/build.yml` has three jobs:
 
 - **`tests`** — Ubuntu x86_64. Runs `tests/unit.sh` and the gate first (the
   phone path, no Gradle), then `./gradlew checkBuildEnv probe lintDebug
   assembleDebug`. It validates the wrapper JAR and the distribution hash before
   any Gradle work.
+- **`bootstrap`** — Ubuntu 24.04. Checks the vendored `termux-apkbuild` pin
+  (`tests/test_apkbuild.py` and `sha256sum -c`), runs `bash build.sh`, and
+  verifies `wifidebug.apk`. It proves the dependency-free path builds on a plain
+  Linux runner, not only on Termux, and that CI builds the shared tool rather
+  than a copy.
 - **`termux`** — opt-in, `runs-on: [self-hosted, termux]`. Runs
   `OFFLINE=0 tools/termux-build.sh lintDebug assembleDebug`, the unit suites on
   the phone's JDK, and `bash build.sh`. It is skipped until the repository

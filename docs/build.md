@@ -15,7 +15,7 @@ There are two builds, and the difference is a contract, not an accident:
 | build | command | APK | feature set | needs |
 | --- | --- | --- | --- | --- |
 | **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path **and** pairing (`src-pairing`, `libadb-android`) | JDK 17+, Android SDK 35, Termux `aapt2` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only: no dependency, no native library, no pairing | `javac`, `d8`, `aapt`, `apksigner`, an `android.jar` |
+| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only: no dependency, no native library, no pairing | the vendored `third_party/termux-apkbuild`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
 
 Gradle is canonical because it is the complete app. `build.sh` remains the
 dependency-free bootstrap: it must keep working with no network, no Gradle and
@@ -26,15 +26,37 @@ records the full contract and the measured builds.
 ### Bootstrap (no Gradle)
 
 ```bash
-# put android.jar (API 28+ platform jar) next to build.sh, or point ANDROID_JAR at it
-./build.sh          # compiles, dexes, signs with a generated debug keystore
+# ANDROID_HOME / ANDROID_SDK_ROOT (or ~/android-sdk) supplies the platform and
+# build-tools; ANDROID_JAR overrides just the platform jar.
+./build.sh          # compiles, dexes, signs with debug.keystore
 ```
 
-The script creates `debug.keystore` on first run and signs `wifidebug.apk`. If
-`android.jar` is not next to `build.sh`, the newest one under
-`$HOME/android-sdk/platforms/` is used. The manifest is also the source of
-`d8 --min-api`: the script reads `android:minSdkVersion` from it instead of
-hardcoding an API level, so a `minSdk` bump cannot leave the dex behind.
+`build.sh` is a thin wrapper around `third_party/termux-apkbuild`, vendored
+verbatim and pinned at v1.2.1 by `VERSION` and `SHA256SUMS`. The wrapper keeps
+only this repository's inputs: `src/` and `res/`, Java 8, and the root
+`debug.keystore`. It creates that keystore on first run and signs `wifidebug.apk`;
+signing goes through the tool's `KEYSTORE`/`KEYSTORE_PASSWORD`/`KEY_ALIAS`/
+`KEY_PASSWORD` variables, and the verifier is the same `apksigner` the build
+used (`"$apkbuild" tool apksigner`). The manifest is also the source of the
+minSdk: the wrapper does not pass `--min-sdk`, so the tool reads
+`android:minSdkVersion` from it instead of hardcoding an API level, and a
+`minSdk` bump cannot leave the dex behind.
+
+To re-vendor, check out the tag next to this checkout and copy over the pinned
+files:
+
+```bash
+git -C ../termux-apkbuild checkout v1.2.1
+../termux-apkbuild/bin/apkbuild-vendor third_party/termux-apkbuild
+bash build.sh                       # the APK shape must be unchanged
+```
+
+`tests/test_apkbuild.py` fails if the vendored files stop matching `VERSION` or
+`SHA256SUMS`, if only the four expected files are not present, or if an
+`aapt`/`aapt2`/`javac`/`d8`/`zipalign`/`apksigner sign` step grows back into
+`build.sh`. A hosted `bootstrap` CI job checks the pin, runs `bash build.sh` on
+a plain Linux runner and verifies the APK, so the shared tool, not a copy, is
+what CI builds.
 
 ### Canonical Gradle build
 
@@ -132,7 +154,9 @@ from on the phone, so `tests/unit.sh` runs the suites itself and reports
 assembleDebug` on every push and pull request, on JDK 17 with the Android SDK.
 It validates the wrapper JAR (`gradle/actions/wrapper-validation`) and the
 distribution SHA-256 (`tools/check-wrapper.sh --online`). It needs no device.
-A second, opt-in `termux` job runs `tools/termux-build.sh` and `build.sh` on a
+A `bootstrap` job on Ubuntu 24.04 checks the vendored tool's pin, runs
+`bash build.sh` and verifies `wifidebug.apk`, with no Gradle involved. A third,
+opt-in `termux` job runs `tools/termux-build.sh` and `build.sh` on a
 self-hosted phone runner; it is skipped until `TERMUX_RUNNER_ENABLED=true` and a
 runner labelled `self-hosted, termux` is registered. See
 [`termux-build.md`](termux-build.md#ci-and-the-on-device-job).

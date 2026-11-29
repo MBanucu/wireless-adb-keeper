@@ -124,6 +124,56 @@ jobs:
           path: build-gradle/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+  # The bootstrap is no longer a copy of the aapt2/javac/d8/sign pipeline: it is
+  # the vendored, pinned termux-apkbuild. This job proves a fresh checkout builds
+  # it on a plain Linux runner, with no Gradle and no network during the build.
+  bootstrap:
+    name: Dependency-free bootstrap on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Same sdkmanager pattern as the tests job: the image ships the SDK and
+      # cmdline-tools, and ANDROID_HOME is already set.
+      - name: Install the compileSdk platform and build tools
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "no sdkmanager under $SDK/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Check the vendored pin
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+          ( cd third_party/termux-apkbuild && sha256sum -c SHA256SUMS )
+
+      - name: Build the bootstrap APK
+        run: bash build.sh
+
+      - name: Verify the bootstrap APK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -f wifidebug.apk
+          "$SDK/build-tools/35.0.0/apksigner" verify --verbose wifidebug.apk
+          "$SDK/build-tools/35.0.0/aapt2" dump badging wifidebug.apk \
+            | grep "versionCode='11'" > /dev/null
+          unzip -l wifidebug.apk | grep -E 'classes\.dex|res/xml/autostart_service\.xml'
+
   # The Ubuntu job above cannot exercise Termux's bionic aapt2 or the on-phone
   # Gradle daemon. This job runs the documented one-command path on a
   # self-hosted phone runner. It is skipped until a runner labelled
