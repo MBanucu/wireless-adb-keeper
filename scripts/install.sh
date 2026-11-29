@@ -130,7 +130,8 @@ has_in_app_autostart() {
 }
 
 # The local CLI was deleted in #113. The fallback is the script attached to the
-# blackview-autostart v0.2.0 release, checked against its published SHA-256.
+# blackview-autostart v0.2.0 release, checked against the published SHA-256
+# (autostart-allow.sh.sha256 next to the script).
 fetch_pinned_autostart_cli() {
     local dest=$1 got
     if command -v curl >/dev/null 2>&1; then
