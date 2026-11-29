@@ -28,7 +28,7 @@ check() {
 
 # The runtime scripts that moved. build.sh stays at the root: it is the
 # dependency-free bootstrap and the CI job runs `bash build.sh` there.
-MOVED="keeper.sh keeperctl.sh adb-keepalive.sh autostart-allow.sh
+MOVED="keeper.sh keeperctl.sh adb-keepalive.sh
 discover.sh pair-local.sh pin-adb-port.sh prelock-eval.sh reconnect.sh
 wait_adb.sh wifi-on.sh install.sh scan_ports.py"
 
@@ -142,7 +142,6 @@ mkdir -p "$WORK/home" "$WORK/tmp"
 run_shim keeper.sh 20 'status' --help
 run_shim keeperctl.sh 20 'Drive the keeper from Termux' --help
 run_shim install.sh 20 'install.sh -- install' --help
-run_shim autostart-allow.sh 20 'autostart-allow.sh -- allowlist' --help
 run_shim pair-local.sh 20 'usage:' 
 run_shim pin-adb-port.sh 20 'RESULT error=no-adbd' fake-no-device
 run_shim wait_adb.sh 15 'round 1: no adbd yet'
@@ -185,7 +184,7 @@ while IFS= read -r file; do
     case "$file" in
         "$ROOT"/scripts/*) ;;  # the new location is the entry point
         "$ROOT"/keeper.sh|"$ROOT"/keeperctl.sh|"$ROOT"/adb-keepalive.sh|\
-        "$ROOT"/autostart-allow.sh|"$ROOT"/pair-local.sh|"$ROOT"/pin-adb-port.sh|\
+        "$ROOT"/pair-local.sh|"$ROOT"/pin-adb-port.sh|\
         "$ROOT"/prelock-eval.sh|"$ROOT"/reconnect.sh|"$ROOT"/wait_adb.sh|\
         "$ROOT"/wifi-on.sh|"$ROOT"/install.sh|"$ROOT"/scan_ports.py)
             continue  # the shim itself

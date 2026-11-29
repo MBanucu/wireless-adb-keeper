@@ -28,11 +28,21 @@ libadb = "3.1.1"
 # Keep it aligned with libadb's supported Android versions.
 hiddenapibypass = "6.1"
 
+# The DokeOS autostart screen walk, its accessibility service and the sync
+# outcome reply. Published on Maven Central; the exact version and the SHA-256
+# in gradle/verification-metadata.xml are the pin. The dependency-free build.sh
+# does not compile src-autostart/, so its APK has no in-app autostart.
+blackview-autostart = "0.2.0"
+
 [libraries]
 # Pairing (SPAKE2 + TLS) only; build.sh never sees this and its APK has no
 # dependency, no native library and no pairing screen.
 libadb-android = { module = "com.github.MuntashirAkon:libadb-android", version.ref = "libadb" }
 hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
+
+# Autostart screen walk + settled outcome. Gradle-only, like libadb-android:
+# build.sh compiles src/ and has no dependency resolution.
+blackview-autostart = { module = "io.github.mbanucu:blackview-autostart", version.ref = "blackview-autostart" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -82,9 +82,10 @@ case "$command" in
     schedule) call --method schedule ;;
     diag)     call --method diag ;;
     autostart)
-        # The app's own accessibility service clicks the vendor row; it needs no
-        # screen walk and no adb help, so this is the fast path when the row is
-        # off. The reply says what it saw: result=allowed|blocked, before=, after=.
+        # blackview-autostart's accessibility service clicks the vendor row; it
+        # needs no screen walk and no adb help, so this is the fast path when the
+        # row is off. The reply says what it saw: result=allowed|blocked,
+        # before=, after=.
         if [ $# -gt 0 ] && [ -n "$1" ]; then
             call --method autostart --arg "$(remote_quote "$1")"
         else

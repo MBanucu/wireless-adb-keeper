@@ -88,17 +88,28 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   apart again.
 - Reboot/unlock live in the sibling `phone-link-tools` repository: `reboot.sh`
   waits for the new boot, `unlock.sh` clears the keyguard.
-- `scripts/autostart-allow.sh` — drives DokeOS's autostart list over adb, because no
-  grant reaches it. `--check "Wireless ADB Keeper"` reports without toggling.
-- `scripts/keeper.sh autostart` — the fast path to the same row: the app's own
+- `io.github.mbanucu:blackview-autostart:0.2.0` — owns the DokeOS autostart
+  screen walk, the accessibility service (`AutostartService`), the in-app
+  command receiver, the boot recorder and the settled `AutostartOutcome`.
+  Gradle includes it from Maven Central; `src-autostart/AutostartGrants.java`
+  keeps only this app's policy (when to ask, the
+  `WRITE_SECURE_SETTINGS` service enablement and the reply wording). The
+  dependency-free bootstrap has no AAR, so it has no in-app autostart.
+- The pinned `autostart-allow.sh` from that library's **v0.2.0** release —
+  drives DokeOS's autostart list over adb, because no grant reaches it.
+  `--check "Wireless ADB Keeper"` reports without toggling. It is no longer in
+  `scripts/`; [`install.md`](install.md#the-dokeos-autostart-row) has the
+  download and SHA-256.
+- `scripts/keeper.sh autostart` — the fast path to the same row: the library's
   accessibility service reads that one window and clicks the switch, about a
   second or two instead of the ~35 s screen walk. The vendor screen has to be
   open first (`adb shell am start -n
   com.blackview.systemmanager/com.freeme.freemanager.autoboot.AutoStartMainActivity`),
-  because Android refuses that activity start from a background app; both
-  `scripts/install.sh --autostart` and `scripts/autostart-allow.sh` open it. `scripts/autostart-allow.sh`
-  also stays as the fallback where the service cannot be enabled, and its
-  `--check` remains the independent read.
+  because Android refuses that activity start from a background app;
+  `scripts/install.sh --autostart` opens it. The pinned CLI also opens it, and
+  stays the fallback where the service cannot be enabled or the APK is the
+  dependency-free bootstrap; its `--check` remains the independent read.
+
 ## How port discovery works
 
 Android's wireless debugging advertises `_adb-tls-connect._tcp` over mDNS itself, and

@@ -21,7 +21,7 @@ host-side tooling directory.
 | pair this phone's adb over loopback, first time | `scripts/pair-local.sh` | — | — | yes |
 | pin adbd to port 5555 | `scripts/pin-adb-port.sh` | yes | yes | yes |
 | switch the Wi-Fi radio on through adb | `scripts/wifi-on.sh` | yes | yes | yes |
-| allow the app in DokeOS's autostart list | `scripts/autostart-allow.sh` | yes | yes | yes |
+| allow the app in DokeOS's autostart list | pinned `autostart-allow.sh` from `blackview-autostart` v0.2.0 ([Install](../docs/install.md#the-dokeos-autostart-row)) | yes | yes | yes |
 | reconnect once without a loop | `scripts/reconnect.sh` | yes | yes | yes |
 | wait, bounded, for adbd and connect | `scripts/wait_adb.sh` | yes | yes | yes |
 | report what is reachable before the first unlock | `scripts/prelock-eval.sh` | yes | yes | yes |
@@ -34,6 +34,13 @@ host-side tooling directory.
 `scripts/wait_adb.sh`, `scripts/reconnect.sh`, `scripts/pair-local.sh` and
 `tools/preunlock-connect.sh`. Its root shim is sourcing-compatible for the same
 reason.
+
+There is no local `autostart-allow.sh` (#113). The CLI is the one attached to
+the `blackview-autostart` **v0.2.0** release, and it is not vendored:
+`scripts/install.sh --autostart` fetches it and verifies its SHA-256, and the
+[Install](../docs/install.md#the-dokeos-autostart-row) page has the standalone
+download. The app-side screen walk is the `blackview-autostart` AAR in the
+Gradle APK; the dependency-free bootstrap has neither.
 
 ## Overlaps, and which one wins
 

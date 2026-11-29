@@ -172,7 +172,15 @@ jobs:
           "$SDK/build-tools/35.0.0/apksigner" verify --verbose wifidebug.apk
           "$SDK/build-tools/35.0.0/aapt2" dump badging wifidebug.apk \
             | grep "versionCode='11'" > /dev/null
-          unzip -l wifidebug.apk | grep -E 'classes\.dex|res/xml/autostart_service\.xml'
+          unzip -l wifidebug.apk | grep -E 'classes\.dex|AndroidManifest\.xml'
+          # #113: the bootstrap has no AAR, so the library's accessibility
+          # service must not be declared. A present one would mean the walk was
+          # copied back into src/.
+          if "$SDK/build-tools/35.0.0/aapt2" dump xmltree wifidebug.apk \
+              --file AndroidManifest.xml | grep -q 'AutostartService'; then
+            echo "the bootstrap APK declares the library's autostart service" >&2
+            exit 1
+          fi
 
   # The Ubuntu job above cannot exercise Termux's bionic aapt2 or the on-phone
   # Gradle daemon. This job runs the documented one-command path on a

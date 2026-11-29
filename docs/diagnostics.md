@@ -175,9 +175,11 @@ The journal can outlive a reboot, so only lines at/after the current boot's
 wall-clock start count; a previous boot's `before unlock` line cannot make this
 boot look allowed. "Unknown" is deliberate: the app never reports `allowed`
 from the absence of a block, and a short after-unlock start can simply be an
-early unlock. `scripts/autostart-allow.sh --check "Wireless ADB Keeper"` reads the
-screen itself on an unlocked phone; that is the only path that reports what the
-vendor list says, and it is not on the app's snapshot.
+early unlock. `~/blackview-autostart/autostart-allow.sh --check "Wireless ADB Keeper"`
+reads the screen itself on an unlocked phone; that is the only path that reports
+what the vendor list says, and it is not on the app's snapshot. The CLI is
+pinned to the `blackview-autostart` v0.2.0 release
+([Install](install.md#the-dokeos-autostart-row)).
 
 ### Local-only profile selection
 

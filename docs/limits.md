@@ -10,6 +10,11 @@
   or Termux. The dependency-free `build.sh` APK has no in-app TLS client, so it always
   needs Termux for those two actions; without either it still keeps wireless debugging
   on and can open the Wi-Fi panel.
+- In-app DokeOS autostart granting belongs to the Gradle APK, which bundles
+  `io.github.mbanucu:blackview-autostart:0.2.0`. The dependency-free `build.sh`
+  APK has no AAR and no screen walk: `content call --method autostart` says so
+  explicitly, and you use the pinned `autostart-allow.sh` from the same release
+  instead ([Install](install.md#the-dokeos-autostart-row)).
 - `WifiNetworkSpecifier` (local-only mode) always needs a tap. Both modes need the saved
   passphrase unless the network is open or enhanced open (OWE).
 - The TCP scan misses the live port if another scan runs at the same time — hence the

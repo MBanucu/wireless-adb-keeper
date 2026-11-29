@@ -139,26 +139,12 @@
                 android:value="keeps wireless debugging reachable for the paired laptop" />
         </service>
 
-        <!-- The DokeOS autostart list has no settings key and no provider: the
-             only way to change a row is to press its switch. This service reads
-             that one window and clicks, which is why the autostart control
-             call costs milliseconds instead of the ~33s uiautomator walk
-             in autostart-allow.sh. res/xml/autostart_service.xml scopes it with
-             packageNames, so it never sees another app's screen. Enabled once
-             by install.sh (or by the app itself, which holds
-             WRITE_SECURE_SETTINGS); it cannot run before unlock. -->
-        <service
-            android:name=".AutostartAccess"
-            android:exported="true"
-            android:label="Wireless ADB Keeper autostart"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/autostart_service" />
-        </service>
+        <!-- The DokeOS autostart accessibility service is not declared here:
+             io.github.mbanucu:blackview-autostart contributes AutostartService,
+             AutostartCommand, BootStart$Recorder and their metadata through its
+             AAR manifest in the Gradle build. The dependency-free bootstrap
+             has no AAR and therefore no in-app autostart; see build.sh and
+             docs/build.md. -->
 
         <!-- Persisted jobs can run before unlock too; Ensurer and PinnedPort
              read no credential-protected app storage, so this is safe there. -->

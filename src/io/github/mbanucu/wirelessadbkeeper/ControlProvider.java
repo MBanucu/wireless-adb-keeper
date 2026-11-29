@@ -187,7 +187,9 @@ public class ControlProvider extends ContentProvider {
                 // Switches this app's own row in the DokeOS autostart list, so
                 // the boot broadcasts stop waiting for a manual launch. It is
                 // idempotent: an already-allowed row is reported, not clicked.
-                return AutostartSetup.ensureOn(c, args.label);
+                // The Gradle build resolves the library; the bootstrap APK
+                // answers with AutostartReply.notBuilt() instead of pretending.
+                return AutostartBridge.ensureOn(c, args.label);
             default:
                 return "error=unknown method " + args.name;
         }

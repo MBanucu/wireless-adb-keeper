@@ -39,6 +39,38 @@ public class ControlReceiver extends BroadcastReceiver {
         Bundle extras = intent.getExtras();
         String method = extras == null ? null : extras.getString("method");
         String arg = extras == null ? null : extras.getString("arg");
+
+        // autostart is the one method that must not block this thread.
+        // BlackviewAutostart.apply() sends an explicit broadcast back to this
+        // process, and a manifest receiver runs on the main thread -- the same
+        // thread onReceive runs on. Waiting for it synchronously would wait for
+        // a thread this call is itself blocking, and the request would time out.
+        // goAsync() moves the work off the main thread while the ordered
+        // broadcast still carries the reply. Every other method stays
+        // synchronous: they answer immediately and need no second thread.
+        if ("autostart".equals(method)) {
+            final PendingResult pending = goAsync();
+            final Bundle request = extras;
+            final Context app = context.getApplicationContext();
+            final boolean ordered = isOrderedBroadcast();
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        ControlProvider.Result r =
+                                ControlProvider.handle(app, -1, "autostart", arg, request);
+                        if (ordered) {
+                            pending.setResultCode(r.code);
+                            pending.setResultData(r.data);
+                        }
+                    } finally {
+                        pending.finish();
+                    }
+                }
+            }, "keeper-control-autostart").start();
+            return;
+        }
+
         // -1 makes the uid gate a no-op here; the token is the gate. The app
         // logs "broadcast sender" rather than inventing a uid it cannot trust.
         ControlProvider.Result r =
