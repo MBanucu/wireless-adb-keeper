@@ -192,7 +192,8 @@ while IFS= read -r file; do
         printf '%s\n' "$hits" | sed "s#^#$file:#"
     fi
 done < <(find "$ROOT" \
-    \( -name .git -o -name .venv -o -name venv -o -name __pycache__ \
+    \( -name .git -o -name .worktrees -o -name .venv -o -name venv \
+       -o -name __pycache__ \
        -o -path "$ROOT/tests/out" -o -path "$ROOT/build" \
        -o -path "$ROOT/build-gradle" -o -path "$ROOT/third_party" \) -prune -o \
     -type f \( -name '*.sh' -o -name '*.md' -o -name '*.yml' -o -name '*.yaml' \
