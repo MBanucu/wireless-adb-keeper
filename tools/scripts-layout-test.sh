@@ -100,11 +100,16 @@ exit 0
 FAKE
 chmod +x "$WORK/bin/adb"
 
-# The checkout's shebangs name Termux's interpreter. CI runs on Linux, so point
-# the copied targets at the host bash; the scripts' bodies and the shims are
-# unchanged.
-for f in "$WORK/repo"/scripts/*.sh; do
-    sed -i '1s|^#!/data/data/com.termux/files/usr/bin/bash$|#!/usr/bin/env bash|' "$f"
+# The checkout's shebangs name Termux's interpreter. Point the copied targets at
+# this host's bash so the same suite runs on Ubuntu and inside Termux; the
+# scripts' bodies and the shims are unchanged. `/usr/bin/env` is a Linux FHS
+# path and does not exist in Termux, so the interpreter is resolved here instead
+# of hard-coded. Every executable under scripts/ is rewritten, because
+# `pin-adb-port` has no .sh suffix.
+host_bash=$(command -v bash) || host_bash=/bin/bash
+for f in "$WORK/repo"/scripts/*; do
+    [ -f "$f" ] || continue
+    sed -i "1s|^#!.*bash$|#!$host_bash|" "$f"
 done
 
 # run_shim <name> <timeout> <stdout-must-match> [args...]
