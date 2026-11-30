@@ -247,6 +247,24 @@ The flags follow `android-accessible-terminal/samples/e2e.sh`: `--list`,
 `--serial`, which is passed through every adb call. `--slow` and
 `--allow-reboot` keep their old meaning. `--record` is the only tier-2 flag.
 
+Before any suite, the runner calls the shared toolkit's
+`phone-prepare --json --stay-on` once: it selects the transport, wakes the
+panel, sets stay-on and clears the keyguard. A non-zero exit stops the run with
+that same code (`3` is the skip, never a pass), and the serial it chose becomes
+`PHONE_SERIAL` for every adb call. On the way out — success, a failed suite or
+`Ctrl-C` — `phone-prepare --restore` puts the previous
+`stay_on_while_plugged_in` back; a restore failure fails the run.
+
+The opt-in reboot in `recovery.sh` is `phone-reboot --yes --unlock` from the
+same toolkit, which waits for `sys.boot_completed` and the package manager,
+reconnects a dropped TCP transport and unlocks once. The existing boot-verdict
+assertions (a new `svc.start`, 5555 listening) are unchanged.
+
+Install the toolkit with `pip install phone-tools` (or run it with `nix run
+github:MBanucu/phone-tools`); it is not vendored here. The PIN is never an
+argument: `phone-prepare` reads `$PHONE_SECRETS`, whose readable copy is at
+`~/.config/phone-tools/phone-socks-secrets`.
+
 The `wifi` suite is skipped in the default run because it needs a real
 credential. Set `DEVICE_WIFI_PASSPHRASE` (and optionally `DEVICE_WIFI_SSID`,
 default `WP22`) and select it explicitly. It stores the password through the
@@ -292,9 +310,10 @@ Requirements for tier 1:
   SharedPreferences are read and restored with `run-as`, which an APK whose
   manifest is not debuggable refuses. The runner says which package it could
   not enter and exits 3 without running a suite.
-- The device is unlocked (the Wi-Fi prefs live in credential-protected
-  storage; the runner refuses an `unlocked=false` diag), `adb get-state`
-  returns `device`, and the package is installed.
+- The device is unlocked, `adb get-state` returns `device`, and the package is
+  installed. Unlocking is the preflight's job, not the runner's: `phone-tools`
+  (tier 1's only extra command) is on `PATH` next to `adb`, and the PIN comes
+  from `$PHONE_SECRETS`.
 - Termux with the `RUN_COMMAND` grant is needed by the pin/connect checks, as
   on a normal install. Use `--serial` (or `PHONE_SERIAL`) when more than one adb
   target is attached.

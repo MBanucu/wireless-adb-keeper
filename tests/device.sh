@@ -15,7 +15,9 @@
 #   DEVICE_WIFI_PASSPHRASE=... bash tests/device.sh --only wifi
 #                                        # opt-in real Wi-Fi check
 #
-# The default tier needs only adb, bash and coreutils. `--record` uses the
+# The default tier needs adb, bash, coreutils and the sibling phone-tools
+# (`pip install phone-tools`): its `phone-prepare` is the one preflight that
+# selects, wakes, sets stay-on and unlocks the phone. `--record` uses the
 # adb-harness `capture` command when it is on PATH and never for a pass.
 #
 # shellcheck disable=SC2329
@@ -68,6 +70,10 @@ already working; it is deliberately not part of CI.
   bash tests/device.sh --allow-reboot  # opt in to the #39 reboot scenario
   DEVICE_WIFI_PASSPHRASE=... bash tests/device.sh --only wifi
                                        # opt-in real Wi-Fi check
+
+Before any suite it calls phone-prepare --json --stay-on (phone-tools) once; a
+non-zero exit stops the run with that code, and phone-prepare --restore puts
+stay-on back on the way out. The PIN never appears here.
 
 Exit codes: 0 all selected checks passed; 1 a suite or the restore failed;
 2 usage or an unknown --only name; 3 blocked (no adb, no device, missing
@@ -264,6 +270,60 @@ suite_pid=
 FAILED_SUITES=
 STATE_OWNED=0
 RECORDING=0
+PREPARED=0
+
+# The shared toolkit is the one preflight: it selects the transport, wakes the
+# panel, applies stay-on and clears the keyguard. A suite never hand-drives the
+# keyguard and never sees the PIN. The toolkit's exit code is the runner's.
+preflight() {
+    local out code chosen
+    if ! command -v phone-prepare >/dev/null 2>&1; then
+        echo "skip: no device: phone-prepare is not on PATH; install phone-tools" >&2
+        echo "no suite ran" >&2
+        exit 3
+    fi
+    local -a args=(--json --stay-on --adb "$adb")
+    [ -n "$serial" ] && args+=(--serial "$serial")
+    out=$(phone-prepare "${args[@]}") && code=0 || code=$?
+    printf '%s\n' "$out"
+    if [ "$code" -ne 0 ]; then
+        case $code in
+            3)
+                echo "skip: no device: phone-prepare could not choose a usable phone; no suite ran" >&2
+                ;;
+            *)
+                echo "device: phone-prepare exited $code; no suite ran" >&2
+                ;;
+        esac
+        exit "$code"
+    fi
+    chosen=$(printf '%s\n' "$out" | sed -n 's/.*"serial":"\([^"]*\)".*/\1/p')
+    if [ -z "$chosen" ]; then
+        echo "cannot run: phone-prepare printed no serial: $out" >&2
+        exit 3
+    fi
+    # Every dev_adb call now names the transport the toolkit chose, even when
+    # only one is attached: two transports to the same phone are normal.
+    serial=$chosen
+    PHONE_SERIAL=$serial
+    export PHONE_SERIAL
+    PREPARED=1
+    printf 'preflight: phone-prepare chose %s\n' "$serial"
+}
+
+# The stay-on value the preflight recorded goes back even when a suite fails or
+# the run is interrupted. Failure to write it back is a failed run, not a note.
+restore_stay_on() {
+    [ "$PREPARED" = 1 ] || return 0
+    local -a args=(--restore --json --adb "$adb")
+    [ -n "$serial" ] && args+=(--serial "$serial")
+    if phone-prepare "${args[@]}" >/dev/null 2>&1; then
+        printf 'restore: stay_on_while_plugged_in is back\n'
+        return 0
+    fi
+    printf 'FAIL the stay-on setting was not restored\n' >&2
+    return 1
+}
 
 stop_suite() {
     [ -n "$suite_pid" ] || return 0
@@ -356,6 +416,7 @@ cleanup() {
     elif [ "$STATE_OWNED" = 1 ]; then
         rm -rf "$DEVICE_STATE"
     fi
+    restore_stay_on || { [ "$code" -eq 0 ] && code=1; }
     exit "$code"
 }
 trap cleanup EXIT
@@ -389,6 +450,10 @@ DEVICE_SETUP_RECONNECT_MS=$(( $(now_ms) - setup_start ))
 DEVICE_RECONNECT_ATTEMPTS=$(grep -c '^attempt ' "$DEVICE_RECONNECT_LOG" 2>/dev/null || true)
 DEVICE_RECONNECT_ATTEMPTS=${DEVICE_RECONNECT_ATTEMPTS:-0}
 export DEVICE_SETUP_RECONNECT_MS DEVICE_RECONNECT_ATTEMPTS
+
+# Select, wake, stay-on and unlock before anything reads the phone; this is
+# where a locked phone stops the run with the toolkit's own exit code.
+preflight
 
 # The device check comes before anything that could look like a test result.
 if [ -n "$serial" ]; then
