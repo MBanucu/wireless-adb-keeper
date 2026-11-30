@@ -25,7 +25,7 @@ boot id used to recognise the next boot. It never holds an SSID, passphrase,
 token or pairing code.
 
 `record` only reads the diagnostics; it does not reboot the phone. Use
-`phone-link-tools/reboot.sh` or the normal power menu.
+`phone-reboot --yes` from phone-tools, or the normal power menu.
 
 ## Pre-unlock samples
 

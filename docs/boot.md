@@ -6,12 +6,21 @@ tools/reboot-verdict.sh check     # prove what survived the reboot
 
 ## Reboot and unlock
 
+The entry point is the sibling `phone-tools` package (`MBanucu/phone-tools`),
+not a script copied next to this checkout:
+
 ```bash
-../phone-link-tools/reboot.sh                   # reboot, return after a new boot id
-../phone-link-tools/unlock.sh --pin 1234        # clear the keyguard
-../phone-link-tools/unlock.sh --check           # print the lock state only
-PHONE_PIN=1234 ../phone-link-tools/unlock.sh    # or take the PIN from the env
+phone-prepare --json --stay-on      # wake, stay-on, unlock; stop on a non-zero exit
+phone-reboot --yes                  # wait for sys.boot_completed and pm path android
+phone-reboot --yes --unlock         # and unlock once it is up
+phone-unlock --json                 # PIN from $PHONE_PIN or --pin-file, never argv
 ```
+
+`phone-reboot` polls both `sys.boot_completed=1` and `pm path android` on the
+phone and times out with the last state instead of reporting success; without
+`--yes` on a non-interactive stdin it changes nothing. The PIN is never an
+argument: `$PHONE_SECRETS` is the documented source, and a readable copy is at
+`~/.config/phone-tools/phone-socks-secrets`.
 
 To leave evidence across the reboot, even if the shell that starts it dies:
 
@@ -33,11 +42,10 @@ A pre-unlock sample that saw 5555 closed while Wi-Fi was up fails only with
 `--require-preunlock-port` (off by default). See
 [`reboot-verdict.md`](reboot-verdict.md).
 
-Boot completion is waited for with **one** adb round trip: the polling loop runs on
- the phone (`while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 0.1; done`),
-so the cost is 100 ms granularity rather than an adb call per tick. After that the
-script wakes the screen, dismisses the keyguard and types the PIN, retrying until
-`dumpsys user` reports `RUNNING_UNLOCKED`. Measured on this phone: adbd back at
+The wait runs on the phone, so the cost is one adb round trip at 100 ms
+granularity rather than an adb call per tick. `phone-reboot --unlock` then wakes
+the screen, raises the PIN bouncer, types the PIN once and verifies the keyguard
+from system state. Measured on this phone: adbd back at
 t+44 s, `sys.boot_completed` at t+52 s, unlocked at t+55 s.
 
 ### Two independent boot gates (DokeOS)
