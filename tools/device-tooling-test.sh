@@ -1,8 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Exercise tests/device.sh and tests/device/lib.sh with a stateful fake adb, a
-# fake `capture`, and a fake `adb-connect`. No phone, no adb device, no
-# adb-harness install: the point is the runner's contracts - exit codes, the
-# recording tier, failure artifacts, reconnect logging, and the restore trap.
+# fake screenstream session, and a fake `adb-connect`. No phone, no adb device,
+# no screenstream or adb-harness install: the point is the runner's contracts -
+# exit codes, the recorded tier and its tier-1 fallback, selector actions,
+# failure frames, reconnect logging, and the restore trap.
 #
 #   bash tools/device-tooling-test.sh
 #
@@ -287,28 +288,53 @@ printf '{"schema":"adb-connect","version":1,"ok":true,"port":5555}\n'
 FAKE_CONNECT
 chmod +x "$BIN/adb-connect"
 
-cat > "$BIN/capture" <<'FAKE_CAPTURE'
+# The fake session speaks the same line protocol as
+# tests/device/screenstream_session.py: one OK/ERR line per request. It logs the
+# request lines so a case can prove a selector action reached the recorder.
+cat > "$BIN/screenstream-session" <<'FAKE_SESSION'
 #!/bin/sh
 set -u
 state=${FAKE_STATE:?}
-printf '%s\n' "$*" >> "$state/capture.log"
-case ${1:-} in
-    --version) printf 'capture 9.9-fake\n' ;;
-    start)
-        if [ "${FAKE_CAPTURE_FAIL_START:-0}" = 1 ]; then
-            printf 'capture start: fake failure\n' >&2
-            exit 1
-        fi
-        printf '{"schema":"capture-start","version":1,"recording":true}\n'
-        ;;
-    event) ;;
-    stop) printf 'recording: fake\n' ;;
-    frames) printf 'frames: fake\n' ;;
-    *) ;;
-esac
-exit 0
-FAKE_CAPTURE
-chmod +x "$BIN/capture"
+out=
+previous=
+for arg in "$@"; do
+    case $previous in
+        --out) out=$arg ;;
+    esac
+    previous=$arg
+done
+printf 'START out=%s\n' "$out" >> "$state/session.log"
+if [ "${FAKE_SCREENSTREAM_FAIL_START:-0}" = 1 ]; then
+    printf 'ERR fake start failure\n'
+    exit 3
+fi
+printf 'OK version=9.9-fake out=%s\n' "$out"
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$state/session.log"
+    command=${line%% *}
+    payload=
+    case $line in
+        *' '*) payload=${line#* } ;;
+    esac
+    case $command in
+        MARK)
+            safe=$(printf '%s' "$payload" | sed 's/[^A-Za-z0-9_.-]/_/g')
+            printf 'OK frame=frames/%s.png offset_ms=1000\n' "$safe"
+            ;;
+        SEQ) printf 'OK result=ok\n' ;;
+        SNAP) printf 'OK path=snapshot-01.json\n' ;;
+        FRAME) printf 'OK path=frames/frame.png\n' ;;
+        STOP)
+            printf 'OK out=%s mp4=screen.mp4 marks=1 gestures=1 restored=true\n' "$out"
+            exit 0
+            ;;
+        *) printf 'ERR unknown command\n' ;;
+    esac
+done
+printf 'OK out=%s mp4=screen.mp4 marks=1 gestures=1 restored=true\n' "$out"
+FAKE_SESSION
+chmod +x "$BIN/screenstream-session"
+touch "$WORK/fake.apk"
 
 # The suites are files, so the runner's discovery, --only and slow handling are
 # exercised without copying the real ones (which would need a phone).
@@ -325,7 +351,7 @@ assert_eq "the fake mode is the snapshot mode" auto-connect "$(keeper status | f
 assert_contains "the fake journal has a service start" 'svc.start' "$(journal)"
 assert_ui_contains "the Diagnostics tab is in the dump" Diagnostics
 assert_ui_absent "there is no failure banner" 'fatal error'
-ui_tap Diagnostics
+ui_tap Diag
 SUITE
 cat > "$SUITES/fail.sh" <<'SUITE'
 #!/data/data/com.termux/files/usr/bin/bash
@@ -396,7 +422,7 @@ reset() {
     rm -rf "$STATE" "$DEVSTATE" "$ART"
     mkdir -p "$STATE/prefs" "$ART"
     : > "$STATE/calls.log"
-    : > "$STATE/capture.log"
+    : > "$STATE/session.log"
     : > "$STATE/connect.log"
     : > "$STATE/prepare.log"
     printf 'auto-connect\n' > "$STATE/mode"
@@ -436,6 +462,8 @@ run_case() {
     ( cd "$WORK" && env PATH="$BIN:$PATH" FAKE_STATE="$STATE" \
         TMPDIR="$WORK/tmp" DEVICE_STATE_DIR="$DEVSTATE" \
         DEVICE_ARTIFACTS="$ART" DEVICE_SUITE_DIR="$SUITES" \
+        DEVICE_SCREENSTREAM_CMD="$BIN/screenstream-session" \
+        SCREENSTREAM_APK="$WORK/fake.apk" \
         "${envs[@]}" timeout 90 bash "$ROOT/tests/device.sh" "$@" ) \
         > "$OUT" 2>&1 || code=$?
     if [ "$code" -eq "$want" ]; then
@@ -544,9 +572,10 @@ else
     sed 's/^/     | /' "$STATE/prepare.log"
 fi
 
-# 4. The default tier passes with only adb and the fake suites.
+# 4. The default tier records with the fake screenstream session and drives a
+#    UI action through a selector. The fake adb still answers the tier-1 dump.
 reset
-run_case "default tier passes" 0 -- --only pass
+run_case "default (recorded) tier passes" 0 -- --only pass
 saw "ok lines are printed" "ok   the fake mode is the snapshot mode"
 saw "a UI assertion passes" "ok   the Diagnostics tab is in the dump"
 saw "the timing line is test-timings format" "timing: tests/device/pass.sh#main"
@@ -555,16 +584,46 @@ if grep -qE '^timing: tests/device/pass\.sh#main [0-9]+ms passed$' "$OUT"; then
 else
     check "the timing line is passed" 0
 fi
-if grep -q '^-s 127\.0\.0\.1:5555 shell input tap 405 2150$' "$STATE/calls.log"; then
-    check "a tap used derived coordinates" 1
+saw "the recorder started" "recording: screenstream version=9.9-fake"
+saw "the tier is named" "report: tier=recorded"
+if grep -q '^MARK suite:pass:start$' "$STATE/session.log" \
+    && grep -q '^SEQ tap-text "Diag"$' "$STATE/session.log" \
+    && grep -q '^MARK suite:pass:end$' "$STATE/session.log" \
+    && grep -q '^STOP' "$STATE/session.log"; then
+    check "the suite was marked and its tap used a selector" 1
 else
-    check "a tap used derived coordinates" 0
+    check "the suite was marked and its tap used a selector" 0
+    sed 's/^/     | /' "$STATE/session.log"
+fi
+if grep -q '^-s 127\.0\.0\.1:5555 shell input tap' "$STATE/calls.log"; then
+    check "a recorded run did not derive a tap coordinate" 0
     sed 's/^/     | /' "$STATE/calls.log" | tail -n 10
+else
+    check "a recorded run did not derive a tap coordinate" 1
 fi
 if [ -d "$DEVSTATE" ]; then
     check "a clean run removed its snapshot" 0
 else
     check "a clean run removed its snapshot" 1
+fi
+
+# 4b. --no-record is the only opt-out. Tier 1 still taps the selector, but it
+#     finds it in the dump because there is no recorder.
+reset
+run_case "no-record is tier 1" 0 -- --only pass --no-record
+saw "the opt-out is named" "recording: off (--no-record); tier 1 (uiautomator)"
+saw "the report names the opt-out" "report: tier=1 (--no-record)"
+saw "the checks still pass" "PASS pass"
+if [ -s "$STATE/session.log" ]; then
+    check "no recorder started with --no-record" 0
+else
+    check "no recorder started with --no-record" 1
+fi
+if grep -q '^-s 127\.0\.0\.1:5555 shell input tap 405 2150$' "$STATE/calls.log"; then
+    check "tier 1 derives the tap from the dump" 1
+else
+    check "tier 1 derives the tap from the dump" 0
+    sed 's/^/     | /' "$STATE/calls.log" | tail -n 10
 fi
 
 # 5. --quiet keeps failures and the summary, not the ok lines.
@@ -584,52 +643,53 @@ else
     sed 's/^/     | /' "$STATE/calls.log" | head -n 20
 fi
 
-# 7. --record without adb-harness says so and still passes.
+# 7. A missing recorder is a printed reason and tier 1, never a silent skip.
 reset
-run_case "record without a harness passes" 0 CAPTURE=capture-not-installed -- --only pass --record
-saw "the missing harness is named" "recording skipped: adb-harness not found"
+run_case "a missing recorder falls back" 0 \
+    DEVICE_SCREENSTREAM_CMD="$BIN/no-such-session" -- --only pass
+saw "the missing recorder is named" "screenstream unavailable"
+saw "the fallback is named" "tier 1 (uiautomator)"
 saw "the checks still pass" "PASS pass"
+saw "the report names the fallback" "report: tier=1 (screenstream unavailable)"
 
-# 8. --record with a harness emits start, one event pair per check, and stop.
+# 8. --record is now an explicit alias for the default.
 reset
-run_case "record with a fake harness passes" 0 -- --only pass --record
-saw "the harness version is printed" "capture 9.9-fake"
-if grep -q '^start --dir' "$STATE/capture.log" \
-    && grep -q '^event check:pass:start' "$STATE/capture.log" \
-    && grep -q '^event check:pass:end' "$STATE/capture.log" \
-    && grep -q '^stop --dir' "$STATE/capture.log"; then
-    check "start, check event and stop were called" 1
-else
-    check "start, check event and stop were called" 0
-    sed 's/^/     | /' "$STATE/capture.log"
-fi
+run_case "--record is the recorded default" 0 -- --only pass --record
+saw "the recorder started" "recording: screenstream version=9.9-fake"
+saw "the recorded tier is reported" "report: tier=recorded"
 
-# 8b. A harness that fails to start is also only a printed reason.
+# 8b. A recorder that cannot start is the same printed fallback.
 reset
-run_case "a harness that cannot start is skipped" 0 FAKE_CAPTURE_FAIL_START=1 -- --only pass --record
-saw "the failed start is explained" "recording skipped: capture start failed"
-saw "the checks still pass without recording" "PASS pass"
+run_case "a recorder that cannot start falls back" 0 \
+    FAKE_SCREENSTREAM_FAIL_START=1 -- --only pass
+saw "the start failure is named" "screenstream unavailable: fake start failure"
+saw "the checks still pass" "PASS pass"
+saw "the report names the fallback" "report: tier=1 (screenstream unavailable)"
 
-# 9. A failing check leaves a dump and a screenshot, and with --record the
-#    frame for that check is pulled after the run.
+# 9. A failing check leaves a dump, a screenshot, and a mark whose frame the
+#    recorder extracts after the MP4 is final. The diagnostics print the link.
 reset
-run_case "a failing check fails the run" 1 -- --only fail --record
+run_case "a failing check fails the run" 1 -- --only fail
 saw "the failure prints the command" "command:"
 saw "the failure prints what was expected" "expected:"
 saw "the failure prints what came back" "actual:"
 saw "the failure prints the journal tail" "journal (last 20):"
 saw "the failure names its artifacts" "artifacts:"
+saw "the failure links its frame" "frame: $ART/screenstream/frames/"
 if ls "$ART"/*.ui.xml >/dev/null 2>&1 && ls "$ART"/*.png >/dev/null 2>&1; then
     check "a failing check saved its dump and screenshot" 1
 else
     check "a failing check saved its dump and screenshot" 0
     find "$ART" -maxdepth 1 -type f -print | sed 's/^/     | /'
 fi
-if grep -q '^frames --event check:fail:failed' "$STATE/capture.log"; then
-    check "the failure's frame was requested" 1
+if grep -q '^MARK failure:' "$STATE/session.log" \
+    && grep -q '^STOP' "$STATE/session.log" \
+    && [ -s "$ART/failure-marks" ]; then
+    check "the failing check was marked for a frame" 1
 else
-    check "the failure's frame was requested" 0
-    sed 's/^/     | /' "$STATE/capture.log"
+    check "the failing check was marked for a frame" 0
+    sed 's/^/     | /' "$STATE/session.log"
+    find "$ART" -maxdepth 1 -type f -print | sed 's/^/     | /'
 fi
 if [ -d "$DEVSTATE" ]; then
     check "a failed run restored and removed its snapshot" 0

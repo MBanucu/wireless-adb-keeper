@@ -40,6 +40,10 @@ DEVICE_QUIET=${DEVICE_QUIET:-0}
 # Per-run evidence: a uiautomator dump and a screenshot of every failed check.
 DEVICE_ARTIFACTS=${DEVICE_ARTIFACTS:-}
 DEVICE_UI_DUMP=${DEVICE_UI_DUMP:-/sdcard/wak-ui.xml}
+# The recorder's run directory (run.json, MP4, UI files, frames). It is set by
+# tests/device.sh; a suite reads it to print a failure's eventual frame path.
+DEVICE_STREAM_DIR=${DEVICE_STREAM_DIR:-}
+DEVICE_STREAM_ACTIVE=${DEVICE_STREAM_ACTIVE:-0}
 # Setup may heal an empty `adb devices` only when asked, and every attempt is
 # logged. Off by default: a reachability check must not be healed silently.
 DEVICE_AUTOHEAL=${DEVICE_AUTOHEAL:-0}
@@ -304,6 +308,60 @@ wait_for_port() {
     done
 }
 
+# -------------------------------------------------- screenstream session
+
+# tests/device.sh starts one long-lived `Run` and keeps its stdin/stdout in the
+# DEVICE_STREAM_PROC coprocess. These helpers are the only writers, so a suite
+# subshell (which inherits the descriptors) can mark a check and drive the UI
+# without knowing anything about Python. A recorder that is not active returns
+# 1, and the tier-1 helpers below answer the same check with a uiautomator dump.
+stream_is_active() {
+    [ "${DEVICE_STREAM_ACTIVE:-0}" = 1 ] && [ -n "${DEVICE_STREAM_PROC[1]:-}" ]
+}
+
+# One request, one reply. The protocol is `<VERB> <payload>` and `OK`/`ERR` plus
+# a one-line detail, so the shell never parses JSON. A transport failure makes
+# the session inactive; a gesture error (`ERR`) keeps it alive for the next
+# check.
+stream_request() {
+    local verb=$1 payload=${2-} line status detail
+    stream_is_active || return 1
+    if ! printf '%s %s\n' "$verb" "$payload" \
+            >&"${DEVICE_STREAM_PROC[1]}" 2>/dev/null; then
+        DEVICE_STREAM_ACTIVE=0
+        return 1
+    fi
+    if ! IFS= read -r -t "${DEVICE_STREAM_REQUEST_TIMEOUT:-60}" \
+            -u "${DEVICE_STREAM_PROC[0]}" line; then
+        printf 'recording: screenstream did not answer %s\n' "$verb" >&2
+        DEVICE_STREAM_ACTIVE=0
+        return 1
+    fi
+    status=${line%% *}
+    detail=
+    case $line in
+        *' '*) detail=${line#* } ;;
+    esac
+    STREAM_REPLY=$detail
+    [ "$status" = OK ]
+}
+
+# A milestone on the recording's clock. Marks are optional evidence: a failed
+# mark must never turn a green check red.
+ui_mark() {
+    stream_is_active || return 0
+    stream_request MARK "$1" || true
+    return 0
+}
+
+# One ui_sequence script: selectors and waits, never a coordinate. The caller
+# owns the fallback when no recorder is active.
+ui_sequence() {
+    local script=$1
+    _last "screenstream ui_sequence $script"
+    stream_request SEQ "$script"
+}
+
 # ------------------------------------------------------------- semantic UI
 
 # Tier 1 has no accessibility APK: `uiautomator dump` writes an XML tree on the
@@ -353,9 +411,10 @@ ui_text() {
         | grep -v '^$' || true
 }
 
-# The centre of a node found by its text. Coordinates are derived here, not
-# written in a suite; the deferred tier-3 a11y probe would avoid them entirely.
-ui_tap() {
+# The tier-1 tap: find the node in the dump and tap its centre. A suite never
+# calls this directly and never writes a coordinate; the selector helpers below
+# use it only when no accessibility recorder is active.
+_ui_tap_point() {
     local needle=$1 node bounds x1 y1 x2 y2
     node=$(ui_find "$needle") || return 1
     bounds=$(printf '%s' "$node" \
@@ -367,8 +426,89 @@ ui_tap() {
     dev_adb shell input tap "$(( (x1 + x2) / 2 ))" "$(( (y1 + y2) / 2 ))"
 }
 
+# Tap one node by its exact text. With the recorder this is `tap-text`; without
+# it, the same selector is found in the dump and tapped by centre.
+ui_tap_text() {
+    local text=$1
+    if stream_is_active; then
+        ui_sequence "tap-text \"$text\""
+        return $?
+    fi
+    _ui_tap_point "$text"
+}
+
+# Tap one node by resource id. The app's programmatic UI has no ids yet; the
+# helper is here so a check that gains one never grows a coordinate.
+ui_tap_id() {
+    local id=$1
+    if stream_is_active; then
+        ui_sequence "tap-id $id"
+        return $?
+    fi
+    _ui_tap_point "$id"
+}
+
+# Kept as the name a suite already knows: it now means "tap this text", not
+# "derive a coordinate from this dump".
+ui_tap() {
+    ui_tap_text "$1"
+}
+
+# Tap `text`, then wait until the screen shows `want`. One call means the tap and
+# its proof share a bound, and the check fails at the missing text instead of
+# sleeping and hoping.
+ui_tap_until() {
+    local text=$1 want=$2 ms=${3:-10000}
+    if stream_is_active; then
+        ui_sequence "tap-text \"$text\"; wait text=\"$want\" $ms"
+        return $?
+    fi
+    _ui_tap_point "$text" || return 1
+    ui_wait_text "$want" "$ms"
+}
+
+# Wait for exact text, bounded. With the recorder this is the sequence `wait`;
+# tier 1 polls the dump, which is the only clock a bare adb shell has.
+ui_wait_text() {
+    local text=$1 ms=${2:-10000} deadline
+    if stream_is_active; then
+        ui_sequence "wait text=\"$text\" $ms"
+        return $?
+    fi
+    deadline=$(( $(now_ms) + ms ))
+    while :; do
+        if ui_dump 2>/dev/null | ui_nodes | grep -Fq -- "text=\"$text\""; then
+            return 0
+        fi
+        [ "$(now_ms)" -ge "$deadline" ] && return 1
+        sleep 1
+    done
+}
+
+# Wait for the next screen change, bounded. Used where the target text is not
+# known (a page that redraws) and never as a fixed sleep.
+ui_wait_change() {
+    local ms=${1:-5000} before after deadline
+    if stream_is_active; then
+        ui_sequence "wait-change $ms"
+        return $?
+    fi
+    before=$(ui_dump 2>/dev/null || true)
+    deadline=$(( $(now_ms) + ms ))
+    while :; do
+        sleep 1
+        after=$(ui_dump 2>/dev/null || true)
+        [ "$after" != "$before" ] && return 0
+        [ "$(now_ms)" -ge "$deadline" ] && return 1
+    done
+}
+
 assert_ui_contains() {
     local what=$1 needle=$2 xml found
+    if stream_is_active; then
+        ui_expect_contains "$what" "$needle"
+        return
+    fi
     if ! xml=$(ui_dump); then
         _assert_fail "$what" "a uiautomator dump" "uiautomator dump failed"
     fi
@@ -382,6 +522,10 @@ assert_ui_contains() {
 
 assert_ui_absent() {
     local what=$1 needle=$2 xml found
+    if stream_is_active; then
+        ui_expect_absent "$what" "$needle"
+        return
+    fi
     if ! xml=$(ui_dump); then
         _assert_fail "$what" "a uiautomator dump" "uiautomator dump failed"
     fi
@@ -391,6 +535,54 @@ assert_ui_absent() {
     else
         ok_line "$what"
     fi
+}
+
+# A semantic assertion prefers the recorder's accessibility tree, where `expect`
+# is one control call and the reply names the missing step. Tier 1 falls back to
+# the same fixed-string assertion over the dump.
+_ui_fail() {
+    local what=$1 expected=$2 detail=${3-}
+    if [ -z "$detail" ]; then
+        detail=$(ui_dump 2>/dev/null | ui_text || true)
+    fi
+    [ -n "$detail" ] || detail=${STREAM_REPLY:-no UI evidence}
+    _assert_fail "$what" "$expected" "$detail"
+}
+
+ui_expect_text() {
+    local what=$1 text=$2
+    if stream_is_active; then
+        if ui_sequence "expect text=\"$text\""; then
+            ok_line "$what"
+            return 0
+        fi
+        _ui_fail "$what" "the UI shows <$text>" "${STREAM_REPLY:-no reply}"
+    fi
+    assert_ui_contains "$what" "$text"
+}
+
+ui_expect_contains() {
+    local what=$1 needle=$2
+    if stream_is_active; then
+        if ui_sequence "expect contains=\"$needle\""; then
+            ok_line "$what"
+            return 0
+        fi
+        _ui_fail "$what" "the UI contains <$needle>" "${STREAM_REPLY:-no reply}"
+    fi
+    assert_ui_contains "$what" "$needle"
+}
+
+ui_expect_absent() {
+    local what=$1 text=$2
+    if stream_is_active; then
+        if ui_sequence "expect-gone text=\"$text\""; then
+            ok_line "$what"
+            return 0
+        fi
+        _ui_fail "$what" "the UI does not show <$text>" "${STREAM_REPLY:-no reply}"
+    fi
+    assert_ui_absent "$what" "$text"
 }
 
 # ------------------------------------------------------------- failure evidence
@@ -417,6 +609,21 @@ artifact_failure() {
     }
     base=$(_artifact_name "$label")
     dir=$DEVICE_ARTIFACTS
+    # The recorded tier also puts the failing check on the MP4's clock. The
+    # session extracts frames/<mark>.png after it finalises the MP4, so the
+    # screenshot below is the immediate evidence and this is the frame link.
+    if stream_is_active; then
+        local mark="failure:$label" relative
+        if stream_request MARK "$mark"; then
+            printf '%s\n' "$mark" >> "$dir/failure-marks" 2>/dev/null || true
+            relative=$(printf '%s' "$STREAM_REPLY" \
+                | sed -n 's/.*frame=\([^ ]*\).*/\1/p')
+            if [ -n "$relative" ]; then
+                printf '    frame: %s/%s (written when the run stops)\n' \
+                    "$DEVICE_STREAM_DIR" "$relative"
+            fi
+        fi
+    fi
     if ui_dump > "$dir/$base.ui.xml" 2> "$dir/$base.ui.err"; then
         [ -s "$dir/$base.ui.err" ] || rm -f "$dir/$base.ui.err"
     else

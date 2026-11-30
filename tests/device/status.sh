@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# status.sh - the Status page as text: every documented field, the port state
-# against an independent listening check, and two calls that agree.
+# status.sh - the Status page as text and as a screen: every documented field,
+# the port state against an independent listening check, two calls that agree,
+# and the rendered Status page plus the mode switch driven by selectors.
 #
 # device-slow: 0
 set -euo pipefail
@@ -82,3 +83,75 @@ diff_out=$(diff -u \
     <(printf '%s\n' "$first" | normalize) \
     <(printf '%s\n' "$second" | normalize) || true)
 assert_eq "two status calls agree (ignoring last_result/local_link/pinned_port)" "" "$diff_out"
+
+# ---------------------------------------------------------- semantic UI
+# The Status page and the mode switch are the two rendered checks. Each one
+# names the text it expects; with the recorder that is one ui_sequence call
+# (tap-text/wait/expect), and without it the same selector is found in a
+# uiautomator dump. Neither path writes a coordinate in this file.
+mode=$(keeper status | field mode)
+case $mode in
+    auto-connect) other=local-only ;;
+    local-only)   other=auto-connect ;;
+    *) _assert_fail "the mode is readable" "auto-connect or local-only" "$mode" ;;
+esac
+caption="Live state of the keeper. Green means healthy."
+
+_last "am start -n $PKG/.MainActivity"
+dev_adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
+if ui_tap_until "Status" "$caption" 15000; then
+    ok_line "the app opens on the Status page"
+else
+    _assert_fail "the app opens on the Status page" \
+        "the Status caption" "$(ui_dump | ui_text)"
+fi
+
+ui_expect_text "the rendered page names the keeper" "WIRELESS ADB KEEPER"
+ui_expect_text "the rendered page shows the service row" "Service"
+ui_expect_text "the rendered page shows the mode row" "Mode"
+ui_expect_text "the rendered page shows $mode" "$mode"
+
+if ui_tap_until "Connect" "Connect mode: $mode" 15000; then
+    ok_line "the Connect tab shows the mode switch"
+else
+    _assert_fail "the Connect tab shows the mode switch" \
+        "Connect mode: $mode" "$(ui_dump | ui_text)"
+fi
+
+if ui_tap_until "Connect mode: $mode" "Connect mode: $other" 15000; then
+    ok_line "the mode switch renders $other"
+else
+    _assert_fail "the mode switch renders $other" \
+        "Connect mode: $other" "$(ui_dump | ui_text)"
+fi
+
+deadline=$(( $(date +%s) + 10 ))
+while [ "$(keeper status | field mode)" != "$other" ] \
+        && [ "$(date +%s)" -lt "$deadline" ]; do
+    sleep 1
+done
+assert_eq "the mode switch changes the provider mode" "$other" \
+    "$(keeper status | field mode)"
+
+if ui_tap_until "Connect mode: $other" "Connect mode: $mode" 15000; then
+    ok_line "the mode switch renders $mode again"
+else
+    _assert_fail "the mode switch renders $mode again" \
+        "Connect mode: $mode" "$(ui_dump | ui_text)"
+fi
+
+deadline=$(( $(date +%s) + 10 ))
+while [ "$(keeper status | field mode)" != "$mode" ] \
+        && [ "$(date +%s)" -lt "$deadline" ]; do
+    sleep 1
+done
+assert_eq "the saved mode is back after the switch" "$mode" \
+    "$(keeper status | field mode)"
+
+if ui_tap_until "Status" "$caption" 10000; then
+    ok_line "the Status tab comes back"
+else
+    _assert_fail "the Status tab comes back" \
+        "the Status caption" "$(ui_dump | ui_text)"
+fi
+ui_expect_text "the restored page shows $mode" "$mode"

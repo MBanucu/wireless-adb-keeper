@@ -37,7 +37,7 @@ say which is which:
 | `termux-libs-test.sh` | The vendored `termux-result`/`termux-run-command` 0.1.0 pin: recorded hashes, `VERSION`, `build.sh` wiring, and no second parser in `src/`. The byte comparison against the resolved artifacts is `verifyVendoredTermux` in `build.gradle.kts` | host · `./gradlew probeTermuxLibs verifyVendoredTermux` |
 | `scripts-layout-test.sh` | Every moved runtime script exists and is executable; every root shim is deprecated and reaches its target; no shell file or doc calls a root path as an entry point | host |
 | `build-tooling-test.sh` | The wrapper hash guard and the Termux wrapper's environment handling; no SDK, Gradle or network | host · `./gradlew probeBuildTooling` |
-| `device-tooling-test.sh` | `tests/device.sh` and `tests/device/lib.sh` with a stateful fake adb, a fake `capture` and fake artifacts | host |
+| `device-tooling-test.sh` | `tests/device.sh` and `tests/device/lib.sh` with a stateful fake adb, a fake screenstream session, selector actions and fake artifacts | host |
 | `pair-local-test.sh` | `scripts/pair-local.sh` with a fake adb and a fake mDNS helper | host |
 | `preunlock-connect-test.sh` | `preunlock-connect.sh` without a phone, a reboot or a network | host |
 | `reboot-verdict-test.sh` | `reboot-verdict.sh` against a snapshot and journal fixture | host |
@@ -228,12 +228,12 @@ force-stop, error replies, the 200-event ring, and a timed adb reachability
 check. It is deliberately not in CI. A missing phone is a skip, never a pass.
 
 ```bash
-bash tests/device.sh                 # every suite except the slow one
+bash tests/device.sh                 # every suite except the slow one, recorded
 bash tests/device.sh --only diag     # one suite, or --only diag,status
 bash tests/device.sh --list          # the suite names, no device needed
 bash tests/device.sh --quiet         # failures and the summary only
 bash tests/device.sh --serial 127.0.0.1:5555
-bash tests/device.sh --record        # optional adb-harness video and events
+bash tests/device.sh --no-record     # tier 1 only: no screenstream session
 bash tests/device.sh --connect       # opt in to setup auto-reconnect
 bash tests/device.sh --restore       # put back a dead run's state
 bash tests/device.sh --slow          # add cap.sh (210 mode changes, in parallel)
@@ -245,7 +245,8 @@ DEVICE_WIFI_SSID=WP22 DEVICE_WIFI_PASSPHRASE=... \
 The flags follow `android-accessible-terminal/samples/e2e.sh`: `--list`,
 `--only` (a name, a comma list or a space list), `--quiet`, `--restore`, and
 `--serial`, which is passed through every adb call. `--slow` and
-`--allow-reboot` keep their old meaning. `--record` is the only tier-2 flag.
+`--allow-reboot` keep their old meaning. `--record` is accepted as an explicit
+alias for the default; `--no-record` is the only opt-out.
 
 Before any suite, the runner calls the shared toolkit's
 `phone-prepare --json --stay-on` once: it selects the transport, wakes the
@@ -280,31 +281,35 @@ used to take about 229 s. The calls are now issued in two device-side parallel
 batches, followed by one sequential write to make the newest event
 (`auto-connect`) deterministic; the same assertions take about 17 s.
 
-### The three tiers
+### The recorded tier and its fallback
 
-1. **Default — adb, bash and coreutils.** The suites use `scripts/keeper.sh` and
-   `run-as` for the journal and prefs; the semantic-UI helpers use
-   `uiautomator dump` for text. A failing check writes the failing command,
-   expected value, actual value, the journal tail, a `uiautomator` dump and a
-   `screencap` into a per-run artifact directory. No APK, Python, ffmpeg or
-   sibling repository is needed.
-2. **`--record` — optional `adb-harness`.** When `capture` is on `PATH` the
-   runner prints its `--version`, calls `capture start`, writes
-   `check:<suite>:start`, `:end` or `:failed` for each suite, and calls
-   `capture stop` at the end. A failing suite then gets
-   `capture frames --event check:<suite>:failed`. Without the command it prints
-   `recording skipped: adb-harness not found` and the checks run unchanged.
-   Recording is never required for a pass and never vendored.
-3. **`--ui semantic` — deferred, not shipped.** Tier 1 is the default until a
-   real check shows `uiautomator dump` is too weak for the Diag tab or the
-   Network page. The evidence condition is a failing check with its dump
-   attached to #58. Only then is the four-source `a11y-probe` copied into
-   `tests/e2e/a11y-probe/`, built with `build.sh`, enabled for the run and the
-   previous accessibility setting restored afterwards, as
-   `samples/e2e.sh` does. No accessibility APK or probe source is in this
-   repository today, and `--ui semantic` is not accepted by the runner.
+1. **Recorded — the default.** `tests/device.sh` starts one
+   `screenstream_client.run.Run` for the whole pass. It installs the pinned
+   0.5.1 APK, records `screen.mp4`, opens the UI recorder and writes
+   `run.json`, `index.csv`, `events.ndjson`, the snapshots and
+   `actions.jsonl` into `tests/out/device/<run>/screenstream/`. Each suite is a
+   mark on the recording's clock; a failed check is marked too, and the session
+   extracts `frames/<check>.png` after the MP4 is final. UI checks use
+   `ui_sequence` selectors (`tap-text`, `wait`, `wait-change`, `expect`), not
+   coordinates. The report prints `report: tier=recorded` and the directory.
 
-Requirements for tier 1:
+   Install the recorder with `pip install screenstream-client` and put the
+   release APK at `tests/out/screenstream-0.5.1.apk`, or set
+   `SCREENSTREAM_APK`. Its SHA-256 is pinned in the session script and checked
+   before anything is installed. A missing client, APK or executable is a
+   printed reason and a tier-1 run, never a silent skip; `--no-record` is the
+   deliberate opt-out.
+2. **Tier 1 — the fallback.** The suites still use `scripts/keeper.sh` and
+   `run-as` for the journal and prefs. When the recorder is off or cannot
+   start, the semantic helpers find the same text in a `uiautomator dump` and
+   tap its centre, and a failing check writes the failing command, expected
+   value, actual value, the journal tail, a dump and a `screencap`. This needs
+   adb, bash and coreutils only, and is what a bare adb shell gets.
+3. **`--ui semantic` — retired.** Accessibility is the default now, through
+   screenstream; the separate a11y probe and its flag are no longer needed.
+   `--ui` remains an unknown option.
+
+Requirements for tier 1 (and for the recorded tier's non-UI checks):
 
 - The **debuggable Gradle APK**, not the `build.sh` APK. The journal and the
   SharedPreferences are read and restored with `run-as`, which an APK whose
@@ -334,12 +339,15 @@ from `freebuff-native-termux`, which uses 77 for a skip.
 
 ### What green proves
 
-A green device run means every selected check executed on the real phone and
-the snapshot was restored and verified, not that a UI looked right. The
-`uiautomator` helpers are exercised without a device by
-`tools/device-tooling-test.sh` (a fake dump); no device suite asserts the app's
-rendered Diag or Network page yet. The reboot path is still opt-in and cannot
-run on this phone, which is both the host and the target.
+A green device run means every selected check executed on the real phone, the
+semantic checks saw the text they name, and the snapshot was restored and
+verified. On the recorded tier it also means the run left a playable MP4 and a
+`run.json` whose marks place each suite and failure on its clock. The
+`uiautomator` fallback and the screenstream protocol are exercised without a
+device by `tools/device-tooling-test.sh` (a fake dump, a fake session and a
+fake adb). The Diag and Network pages still have no semantic check of their own;
+the run records them if a check visits them. The reboot path is still opt-in and
+cannot run on this phone, which is both the host and the target.
 
 ### Layout
 
@@ -355,9 +363,10 @@ tests/
   device/errors.sh                  # unknown method, missing SSID, gate
   device/reach.sh                   # timed adb reachability, auto-heal off
   device/cap.sh                     # slow: the 200-event ring
-tools/device-tooling-test.sh        # fake adb/capture/connect, no device
+  device/screenstream_session.py    # one recording run, driven over stdin/stdout
+tools/device-tooling-test.sh        # fake adb/session/connect, no device
 tests/out/device-state/             # saved state, only while a run needs it
-tests/out/device/<run>/             # failures, dumps, screenshots, recording
+tests/out/device/<run>/             # failures, dumps, screenshots, screenstream/
 ```
 
 `device.sh` sources `lib.sh` once, then sources each suite in a subshell. A
@@ -365,13 +374,20 @@ suite that is run directly refuses with the runner command, because it would
 otherwise change the phone without a snapshot. Adding a suite is a file drop;
 `# device-slow: 1` marks one that only runs with `--slow` (or `--only`).
 
-`lib.sh` has the tier-1 primitives a growing UI or recovery suite needs:
+`lib.sh` has the semantic-UI and evidence primitives:
 
-- `ui_dump`, `ui_find`, `ui_text`, `ui_tap`, `assert_ui_contains`,
-  `assert_ui_absent`: text and content descriptions, never a hard-coded
-  coordinate. `ui_tap` derives a centre from the node when a check has to move
-  between pages.
-- `artifact_failure`: the dump and screenshot written on a failure; the runner
+- `ui_dump`, `ui_find`, `ui_text`, `assert_ui_contains`, `assert_ui_absent`:
+  text and content descriptions. With the recorder these two assertions are
+  `expect`/`expect-gone` sequences; tier 1 reads the same text from a dump.
+- `ui_tap_text`, `ui_tap_id`, `ui_tap_until`, `ui_wait_text`,
+  `ui_wait_change`, `ui_expect_text`, `ui_expect_contains`,
+  `ui_expect_absent`: a selector, never a hard-coded coordinate. With the
+  recorder the same call is one `ui_sequence`; without it the selector is found
+  in the dump and its centre tapped.
+- `ui_mark`, `stream_request`: the recorder's line protocol, used by the runner
+  for suite and failure marks. A suite normally calls only the semantic helpers.
+- `artifact_failure`: the dump and screenshot written on a failure, and the
+  recorder mark that the session turns into `frames/<check>.png`; the runner
   calls it for an assertion, an ERR abort and a suite that exits non-zero.
 - `timing`: one `timing: tests/device/<suite>.sh#main <ms>ms <passed|failed>`
   line per suite that ran, in the `test-timings` format. A blocked suite is
@@ -444,9 +460,10 @@ byte-identical afterwards.
 
 Everything the run writes on this side is under `tests/out/`, which is already
 ignored: the saved state while a run or a dead run needs it, and one artifact
-directory per run holding the failed dumps, screenshots, `capture.log`,
-`reconnect.log` and, with `--record`, the frames of the failures. The runner
-never deletes the artifact directory; a red run can be explained by copying it.
+directory per run holding the failed dumps, screenshots, `reconnect.log` and
+the `screenstream/` run (`run.json`, `screen.mp4`, the UI files and the failure
+frames). The runner never deletes the artifact directory; a red run can be
+explained by copying it.
 
 ### Running a suite by hand
 
@@ -485,10 +502,10 @@ under 20 s on this phone.
   only ever see whether a passphrase is present.
 - The provider's 403 for an ordinary app uid, unless `DEVICE_FOREIGN_UID_CMD`
   gives a non-shell caller (root or a helper app). The suite names that skip.
-- The app's rendered Diag tab or Network page. The tier-1 `ui_*` helpers exist
-  and are tested against a fake dump, but no device suite drives those pages
-  yet; tier 3 (`--ui semantic`) is deferred until a real dump fails with its
-  evidence attached to #58.
+- Every rendered page. `status.sh` drives the Status page and the mode switch
+  through selectors, and the recorder captures whatever those checks see; the
+  Diag and Network pages still have no semantic check of their own. A page that
+  changes without a text assertion is evidence in the MP4, not an assertion.
 - Pixel-level rendering, accessibility event timing, logcat, and anything that
   depends on how fast Android chooses to reconnect. The reachability check
   bounds the setup time and prints the attempts; it does not promise a

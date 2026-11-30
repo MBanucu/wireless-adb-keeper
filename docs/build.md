@@ -221,7 +221,8 @@ app's `android.jar`, so neither needs a hand-written `javac` line:
 
 On a phone with the debuggable Gradle build installed, `bash tests/device.sh`
 runs the on-device suites over `scripts/keeper.sh` with a state snapshot and restore;
-`--record` adds an optional `adb-harness` video and `--list` needs no device.
+the default records the whole run with screenstream (`--no-record` opts out, and
+`--list` needs no device).
 The run starts with `phone-prepare --json --stay-on` from the sibling
 `phone-tools` (`pip install phone-tools`) and restores stay-on on the way out;
 the opt-in reboot uses `phone-reboot --yes --unlock`. The device run itself is
