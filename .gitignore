@@ -15,8 +15,9 @@ local.properties
 *.log
 *.pid
 
-# local screenshots and probes
+# local screenshots and probes; committed documentation pictures are kept
 *.png
+!docs/images/*.png
 
 # the scratch directory the docs name: release assets and probe output
 /out/
