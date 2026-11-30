@@ -78,8 +78,8 @@ pass re-registers it. `--on` stays the idempotent allow mode, and `--check`,
 `--off` and `--list` are unchanged. `AUTOSTART_CLI` points `install.sh` at a
 local copy instead of downloading another one.
 
-The dependency-free bootstrap APK (`./build.sh`, `wifidebug.apk`) has no AAR and
-therefore no in-app autostart. `content call --method autostart` answers with an
+The dependency-free bootstrap APK (`./build.sh`, `wifidebug.apk`) does not bundle
+the autostart library and therefore has no in-app autostart. `content call --method autostart` answers with an
 explicit `error=autostart is not built into this APK ...` instead of failing
 silently, and `install.sh --autostart` goes straight to the pinned CLI. That is
 part of the reduced bootstrap feature set, alongside no pairing, no libadb and

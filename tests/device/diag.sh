@@ -68,3 +68,38 @@ if [ "$service_before" = running ]; then
     assert_eq "the monitor service came back after force-stop" 1 \
         "$(wait_for_service 20 && echo 1 || echo 0)"
 fi
+
+# ------------------------------------------------ the rendered journal pane
+# The journal must be readable through the row nodes, not as one flat TextView
+# or an editable field. ui_tree takes the recorder's hierarchy when one is
+# active, so a recorded run keeps recording across this check.
+_last "am start -n $PKG/.MainActivity"
+dev_adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
+if ui_tap_until "Diag" "Recent events" 15000; then
+    ok_line "the Diag tab opens on the journal"
+else
+    _assert_fail "the Diag tab opens on the journal" \
+        "the Recent events section" "$(ui_tree | ui_text)"
+fi
+ui_xml=
+rows=0
+deadline=$(( $(date +%s) + 5 ))
+while :; do
+    if ! ui_xml=$(ui_tree); then
+        _assert_fail "the Diag page has a readable a11y tree" \
+            "a UI tree" "ui_tree failed"
+    fi
+    rows=$(printf '%s' "$ui_xml" | ui_nodes \
+        | grep -c 'text="20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' || true)
+    [ "$rows" -ge 1 ] && break
+    [ "$(date +%s)" -ge "$deadline" ] && break
+    sleep 1
+done
+assert_eq "the journal is exposed through row nodes" 1 \
+    "$([ "$rows" -ge 1 ] && echo 1 || echo 0)"
+assert_eq "the read-only journal exposes no editable node" 0 \
+    "$(printf '%s' "$ui_xml" | grep -c 'class="android.widget.EditText"' || true)"
+hosts=$(printf '%s' "$ui_xml" \
+    | grep -c 'class="io.github.mbanucu.terminal.TerminalView"' || true)
+assert_eq "the journal pane is an AAT TerminalView" 1 \
+    "$([ "$hosts" -ge 1 ] && echo 1 || echo 0)"

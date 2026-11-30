@@ -33,6 +33,13 @@ samples and cannot be published, so it is the GitHub-handle form instead.
 - `NetworkRows` — the Network page without Android types: one row per profile in try
   order with its security badge, password state, last suggestion status and the active
   marker, plus the summary and delete-confirmation text.
+- `MainActivity` — the five pages. Status and Network stay structured `TextView`
+  tables; the Diag journal and the kept previous journal render in read-only
+  `io.github.mbanucu.terminal.TerminalView` panes from AAT 0.3.0. The pane owns
+  scrollback, row accessibility nodes, selection and follow-unless-scrolled;
+  `Diag` remains the source of the text and `run-as` still reads the same file.
+  Copy-all reads `Diag.journal()` rather than `screenText()`, so wrapped rows do
+  not change the copied text.
 - `ControlProvider` — the adb command surface: the same actions the buttons run,
   reachable with `adb shell content call` and readable through `scripts/keeper.sh`.
   `ControlReceiver` is the same dispatch over an ordered broadcast, the only
@@ -40,8 +47,8 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   The gate, control token, reply grammar and `content call` extras parser come
   from `io.github.mbanucu:android-control-surface:0.4.0` (Maven Central); this
   repo keeps only the method switch and its log lines in `src-control/`. The
-  dependency-free bootstrap has no AAR, so the same components answer with an
-  explicit not-built error there.
+  bootstrap does not compile `src-control/`, so the same components answer with
+  an explicit not-built error there.
 - `PinnedPort` — probes `127.0.0.1:5555` every 10 seconds and, when nothing listens, asks
   Termux to run `scripts/pin-adb-port.sh` through Termux's own `RUN_COMMAND` API. All the
   decisions (when to ask, how often, whether Termux is usable) live here; the
@@ -106,7 +113,7 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   Gradle includes it from Maven Central; `src-autostart/AutostartGrants.java`
   keeps only this app's policy (when to ask, the
   `WRITE_SECURE_SETTINGS` service enablement and the reply wording). The
-  dependency-free bootstrap has no AAR, so it has no in-app autostart.
+  dependency-free bootstrap does not compile it, so it has no in-app autostart.
 - The pinned `autostart-allow.sh` from that library's **v0.3.0** release —
   drives DokeOS's autostart list over adb, because no grant reaches it.
   `--check "Wireless ADB Keeper"` reports without toggling. It is no longer in

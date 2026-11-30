@@ -7,9 +7,10 @@ rather than from this repository.
 
 `build.sh` remains the no-network, no-Gradle bootstrap. Gradle is the canonical,
 feature-complete build: it compiles `src-pairing/`, `src-autostart/` and
-`src-control/` and adds `libadb-android`, `blackview-autostart`,
-`android-control-surface`, `termux-result` and `termux-run-command`. Neither
-may silently become the other.
+`src-control/` and resolves `libadb-android`, `blackview-autostart`,
+`android-control-surface`, `termux-result`, `termux-run-command` and
+`android-accessible-terminal`. The bootstrap has no resolution: it vendors the
+Termux and AAT classes (below). Neither may silently become the other.
 
 ## What was verified here
 
@@ -34,22 +35,25 @@ Verified on 2026-11-24 on Termux aarch64 / Android 15, unrooted, with
 | configuration cache | clean cold 9 s, warm 1 s; clean with build cache 1 s |
 | wrapper | `distributionSha256Sum` matches Gradle's published `.sha256` |
 
-That measurement predates #113 and #68. The Gradle build now also resolves
+That measurement predates #113, #68 and #131. The Gradle build now also resolves
 `io.github.mbanucu:blackview-autostart:0.2.0`,
 `io.github.mbanucu:android-control-surface:0.4.0`,
-`io.github.mbanucu:termux-result:0.1.0` and
-`io.github.mbanucu:termux-run-command:0.1.0` from Maven Central, all SHA-256
-pinned. The bootstrap APK has neither an in-app autostart grant nor a working
-control surface, but it does run the last two for Termux pinning: `build.sh`
-compiles and dexes the byte-identical vendored copies under
-`third_party/termux-libs` (see [Build](build.md#updating-the-vendored-termux-libraries)).
+`io.github.mbanucu:termux-result:0.1.0`,
+`io.github.mbanucu:termux-run-command:0.1.0` and
+`io.github.mbanucu:android-accessible-terminal:0.3.0` from Maven Central, all
+SHA-256 pinned. The bootstrap APK has neither an in-app autostart grant nor a
+working control surface, but it does run the Termux pair for pinning and the AAT
+pane for the journal: `build.sh` compiles and dexes the byte-identical vendored
+copies under `third_party/termux-libs` and `third_party/aat-libs` (see
+[Build](build.md#updating-the-vendored-termux-libraries) and
+[Build](build.md#updating-the-vendored-aat-classes)).
 
 ## The two builds
 
 | build | command | APK | pairing | autostart | control | dependency |
 |---|---|---|---|---|---|---|
-| **canonical** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | yes | yes | full | `libadb-android` + `spake2`, `blackview-autostart`, `android-control-surface` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | no | no | not-built error | vendored `termux-result`/`termux-run-command` 0.1.0 (no resolution) |
+| **canonical** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | yes | yes | full | `libadb-android` + `spake2`, `blackview-autostart`, `android-control-surface`, `termux-result`/`termux-run-command`, `android-accessible-terminal` |
+| bootstrap | `./build.sh` | `wifidebug.apk` | no | no | not-built error | vendored `termux-result`/`termux-run-command` 0.1.0 and `android-accessible-terminal` 0.3.0 classes (no resolution) |
 
 `build.sh` exists for the phone that has no network, no Gradle and no SDK
 configuration. Its aapt2/javac/d8/package/sign pipeline is
@@ -185,6 +189,9 @@ and the argument passing without a device, SDK or Gradle.
 | `hiddenapibypass` | the hidden-API exemption alias used during pairing |
 | `blackview-autostart` | the DokeOS autostart library alias |
 | `android-control-surface` | the control-surface library alias |
+| `termux-result` | the Termux result-parser library alias |
+| `termux-run-command` | the Termux `RUN_COMMAND` intent alias |
+| `android-accessible-terminal` | the read-only journal-pane library alias |
 
 The Android package and version still come from `AndroidManifest.xml`, which
 `build.sh` also links with aapt2. That is deliberate: the manifest is the one
@@ -200,8 +207,9 @@ artifact, including `libadb-android`, its transitive
 `com.github.MuntashirAkon.spake2-java:spake2-android`,
 `hiddenapibypass`, `io.github.mbanucu:blackview-autostart:0.2.0`,
 `io.github.mbanucu:android-control-surface:0.4.0`,
-`io.github.mbanucu:termux-result:0.1.0` and
-`io.github.mbanucu:termux-run-command:0.1.0` from Maven Central.
+`io.github.mbanucu:termux-result:0.1.0`,
+`io.github.mbanucu:termux-run-command:0.1.0` and
+`io.github.mbanucu:android-accessible-terminal:0.3.0` from Maven Central.
 Dependency verification runs on every build; a changed artifact fails with
 Gradle's verification error instead of silently entering the APK.
 
@@ -219,6 +227,15 @@ has no `kotlin.*` classes), so it needs no exclusion and is not vendored.
 them for pinning and cannot resolve Maven, so the exact bytes are committed
 under `third_party/termux-libs` as well as resolved by Gradle.
 `verifyVendoredTermux` fails if the two copies drift.
+
+`android-accessible-terminal` 0.3.0 is the second exception, for the same
+reason: `build.sh` compiles the Diag journal pane against the AAT
+`TerminalView`, so the AAR's `classes.jar` is committed under
+`third_party/aat-libs` as well as resolved by Gradle. `verifyVendoredAat`
+extracts the AAR's `classes.jar` and fails if the two copies differ by one
+byte. AAT is GPL-3.0-or-later, and this app is too under the decision recorded
+in [LICENSE](../LICENSE) and
+[android-accessible-terminal#59](https://github.com/MBanucu/android-accessible-terminal/issues/59).
 
 `./gradlew checkDependencyPolicy` is part of `probe` and `check`. It asserts
 that each runtime dependency's catalog version still has a component entry and

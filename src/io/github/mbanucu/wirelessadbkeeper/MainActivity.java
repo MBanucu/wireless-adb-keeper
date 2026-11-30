@@ -1,5 +1,6 @@
 package io.github.mbanucu.wirelessadbkeeper;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.job.JobInfo;
@@ -23,7 +24,9 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -38,6 +41,8 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import io.github.mbanucu.terminal.TerminalView;
 
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -64,14 +69,18 @@ public class MainActivity extends Activity {
 
     private LinearLayout statusBox;
     private TextView diagStatus;
-    private TextView diagJournal;
+    private TerminalView diagJournal;
+    private TextView diagJournalEmpty;
+    /** Exactly the text {@link #diagJournal} was last given, for append-only updates. */
+    private String diagJournalRendered = "";
     private Switch verboseToggle;
     private TextView verboseNote;
     private CompoundButton.OnCheckedChangeListener verboseListener;
     private RadioGroup retentionGroup;
     private RadioGroup.OnCheckedChangeListener retentionListener;
     private TextView diagPreviousNote;
-    private TextView diagPrevious;
+    private TerminalView diagPrevious;
+    private TextView diagCopyNote;
     private Button serviceButton;
     private Button localButton;
     private TextView networkSummary;
@@ -720,10 +729,19 @@ public class MainActivity extends Activity {
         updateRetentionUi();
 
         root.addView(sectionLabel("Recent events"));
-        diagJournal = monospace("");
-        root.addView(diagJournal, matchWrap());
-        TextView keep = text("Newest last. The file lives in device-protected storage, so a "
-                + "boot before the first unlock is recorded too.", 12, MUTED);
+        diagJournal = logPane(280);
+        diagJournal.setVisibility(View.GONE);
+        // addView without params keeps the fixed viewport logPane set; the
+        // page's matchWrap() would make WRAP_CONTENT override it.
+        root.addView(diagJournal);
+        diagJournalEmpty = text("No events yet. The monitor writes here at boot and whenever "
+                + "a state changes.", 12, MUTED);
+        diagJournalEmpty.setLineSpacing(dp(2), 1f);
+        diagJournalEmpty.setLayoutParams(spaced(matchWrap(), 6));
+        root.addView(diagJournalEmpty);
+        TextView keep = text("Newest last. Drag the pane to scroll back; it follows new "
+                + "events until you do. The file lives in device-protected storage, so a boot "
+                + "before the first unlock is recorded too.", 12, MUTED);
         keep.setLineSpacing(dp(2), 1f);
         keep.setLayoutParams(spaced(matchWrap(), 6));
         root.addView(keep);
@@ -734,14 +752,44 @@ public class MainActivity extends Activity {
         diagPreviousNote.setLayoutParams(spaced(matchWrap(), 6));
         diagPreviousNote.setVisibility(View.GONE);
         root.addView(diagPreviousNote);
-        diagPrevious = monospace("");
+        diagPrevious = logPane(200);
         diagPrevious.setVisibility(View.GONE);
-        root.addView(diagPrevious, matchWrap());
+        root.addView(diagPrevious);
 
         root.addView(sectionLabel("Actions"));
-        action(root, "Copy diagnostics",
-                "Copies the snapshot and the events as text, ready to paste into a report.",
+        action(root, "Copy journal",
+                "Copies every line in the recent-events pane, from the same text `run-as` "
+                        + "reads. Touch and hold a line, then Copy selected text, for a range.",
                 true, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyJournal(false);
+            }
+        });
+        action(root, "Copy selected text",
+                "Copies the line or range selected by a touch-and-hold in either journal pane.",
+                false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copySelectedJournal();
+            }
+        });
+        action(root, "Copy previous journal",
+                "Copies the kept journal from before the last app update, when there is one.",
+                false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyJournal(true);
+            }
+        });
+        diagCopyNote = text("", 12, MUTED);
+        diagCopyNote.setLineSpacing(dp(2), 1f);
+        diagCopyNote.setLayoutParams(spaced(matchWrap(), 6));
+        root.addView(diagCopyNote);
+        action(root, "Copy diagnostics",
+                "Copies the snapshot, the current journal and any kept previous journal as text, "
+                        + "ready to paste into a report.",
+                false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 copyDiagnostics();
@@ -756,7 +804,7 @@ public class MainActivity extends Activity {
             }
         });
         action(root, "Refresh",
-                "Reads the snapshot and the journal again.",
+                "Reads the snapshot and the journal again, and returns the pane to the newest line.",
                 false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -765,6 +813,37 @@ public class MainActivity extends Activity {
             }
         });
         return scrollOf(root);
+    }
+
+    /**
+     * One journal pane: the published read-only {@link TerminalView}.
+     *
+     * <p>The fixed height is the view's own viewport; its history holds the whole
+     * retained journal (the page caps at 200 events and 32 KiB), so scrolling up
+     * never loses the oldest line. A touch that starts on the pane belongs to the
+     * pane: without this the surrounding page ScrollView would intercept the
+     * drag before the terminal saw it, and the pane would have no scrollback.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private TerminalView logPane(int heightDp) {
+        final TerminalView pane = new TerminalView(this);
+        pane.setReadOnly(true);
+        pane.setHistoryLimit(2000);
+        pane.setFollowOutput(true);
+        pane.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(heightDp)));
+        pane.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    ViewParent parent = v.getParent();
+                    if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+                }
+                // False lets TerminalView handle the scroll and the long press.
+                return false;
+            }
+        });
+        return pane;
     }
 
     /** A small selectable monospace block, for key=value output. */
@@ -787,27 +866,159 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             diagStatus.setText("snapshot unavailable: " + t);
         }
+        if (diagCopyNote != null) diagCopyNote.setText("");
         try {
             String journal = Diag.journal(this);
-            diagJournal.setText(journal.isEmpty()
-                    ? "No events yet. The monitor writes here at boot and whenever a state changes."
-                    : journal);
+            renderJournal(journal);
+            diagJournalRendered = journal;
         } catch (Throwable t) {
-            diagJournal.setText("journal unavailable: " + t);
+            renderJournal("journal unavailable: " + t);
+            diagJournalRendered = "";
         }
         try {
             String marker = Diag.previousMarker(this);
             boolean hasPrevious = !marker.isEmpty();
             diagPreviousNote.setText(marker);
             diagPreviousNote.setVisibility(hasPrevious ? View.VISIBLE : View.GONE);
-            diagPrevious.setText(hasPrevious ? Diag.previousJournal(this) : "");
-            diagPrevious.setVisibility(hasPrevious ? View.VISIBLE : View.GONE);
+            renderPreviousJournal(hasPrevious ? Diag.previousJournal(this) : "", hasPrevious);
         } catch (Throwable t) {
             diagPreviousNote.setText("previous build unavailable: " + t);
             diagPreviousNote.setVisibility(View.VISIBLE);
-            diagPrevious.setText("");
-            diagPrevious.setVisibility(View.GONE);
+            renderPreviousJournal("", false);
         }
+    }
+
+    /** Replaces one pane with exactly the given text, one line at a time. */
+    private void renderJournal(String text) {
+        if (diagJournal == null) return;
+        diagJournal.clear();
+        if (text.isEmpty()) {
+            diagJournal.setVisibility(View.GONE);
+            if (diagJournalEmpty != null) diagJournalEmpty.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (diagJournalEmpty != null) diagJournalEmpty.setVisibility(View.GONE);
+        diagJournal.setVisibility(View.VISIBLE);
+        for (String line : text.split("\n")) {
+            if (!line.isEmpty()) diagJournal.appendLine(line);
+        }
+        diagJournal.scrollToBottom();
+    }
+
+    private void renderPreviousJournal(String text, boolean hasPrevious) {
+        if (diagPrevious == null) return;
+        diagPrevious.clear();
+        if (!hasPrevious || text.isEmpty()) {
+            diagPrevious.setVisibility(View.GONE);
+            return;
+        }
+        diagPrevious.setVisibility(View.VISIBLE);
+        for (String line : text.split("\n")) {
+            if (!line.isEmpty()) diagPrevious.appendLine(line);
+        }
+        diagPrevious.scrollToBottom();
+    }
+
+    /**
+     * Appends journal lines that arrived since the last render, without
+     * rebuilding the pane: a reader who scrolled back stays on their row, which
+     * is the follow-unless-scrolled contract. Only a strict prefix is appended.
+     * A rotation at the 200-event cap drops the oldest line while it adds the
+     * newest, so the previous text is not a prefix even though the last line
+     * moved; that case and any rewritten line rebuild the pane instead of
+     * leaving stale rows above the current journal.
+     */
+    private void appendDiagJournal() {
+        if (diagJournal == null) return;
+        String journal;
+        try {
+            journal = Diag.journal(this);
+        } catch (Throwable t) {
+            return;
+        }
+        if (journal.equals(diagJournalRendered)) return;
+        if (diagJournal.getVisibility() == View.VISIBLE
+                && journal.startsWith(diagJournalRendered)) {
+            String tail = journal.substring(diagJournalRendered.length());
+            if (tail.startsWith("\n")) {
+                for (String line : tail.substring(1).split("\n")) {
+                    if (!line.isEmpty()) diagJournal.appendLine(line);
+                }
+                diagJournalRendered = journal;
+                return;
+            }
+        }
+        renderJournal(journal);
+        diagJournalRendered = journal;
+    }
+
+    /** Copies the current or previous journal exactly as the file holds it. */
+    private void copyJournal(boolean previous) {
+        String label = previous ? "previous journal" : "journal";
+        String text;
+        try {
+            text = previous ? Diag.previousJournal(this) : Diag.journal(this);
+        } catch (Throwable t) {
+            toast("Could not read the " + label + ": " + t);
+            return;
+        }
+        if (text.isEmpty()) {
+            toast("The " + label + " is empty");
+            return;
+        }
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null) {
+                toast("No clipboard service");
+                return;
+            }
+            cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                    "Wireless ADB Keeper " + label, text));
+            int lines = text.split("\n").length;
+            int chars = clipboardChars(cm);
+            if (diagCopyNote != null) {
+                diagCopyNote.setText("Copied " + lines + " " + label
+                        + (lines == 1 ? " line" : " lines")
+                        + " (" + chars + " characters)");
+            }
+            toast("Journal copied");
+        } catch (Throwable t) {
+            toast("Could not copy: " + t);
+        }
+    }
+
+    /** Copies whichever journal pane holds a selection. */
+    private void copySelectedJournal() {
+        TerminalView pane = null;
+        if (diagJournal != null && diagJournal.hasSelection()) {
+            pane = diagJournal;
+        } else if (diagPrevious != null && diagPrevious.hasSelection()) {
+            pane = diagPrevious;
+        }
+        if (pane == null) {
+            toast("Touch and hold a journal line to select it first");
+            return;
+        }
+        if (!pane.copySelection()) {
+            toast("Could not copy the selection");
+            return;
+        }
+        int chars = clipboardChars(
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE));
+        if (diagCopyNote != null) {
+            diagCopyNote.setText("Copied selection (" + chars + " characters)");
+        }
+        toast("Selection copied");
+    }
+
+    /** What the clipboard really holds now, so the copy note is readback, not a claim. */
+    private static int clipboardChars(android.content.ClipboardManager cm) {
+        if (cm == null) return 0;
+        android.content.ClipData clip = cm.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return 0;
+        CharSequence text = clip.getItemAt(0).getText();
+        return text == null ? 0 : text.length();
     }
 
     private void copyDiagnostics() {
@@ -1539,6 +1750,9 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 refreshStatus();
+                // The journal is the one page that is also live while open:
+                // append only new lines so a reader's scroll position survives.
+                if (page == PAGE_DIAG) appendDiagJournal();
                 handler.postDelayed(this, 2000);
             }
         };

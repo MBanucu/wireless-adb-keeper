@@ -12,9 +12,10 @@
   on and can open the Wi-Fi panel.
 - In-app DokeOS autostart granting belongs to the Gradle APK, which bundles
   `io.github.mbanucu:blackview-autostart:0.2.0`. The dependency-free `build.sh`
-  APK has no AAR and no screen walk: `content call --method autostart` says so
-  explicitly, and you use the pinned `autostart-allow.sh` from the same release
-  instead ([Install](install.md#the-dokeos-autostart-row)).
+  APK does not compile that library and has no screen walk:
+  `content call --method autostart` says so explicitly, and you use the pinned
+  `autostart-allow.sh` from the same release instead
+  ([Install](install.md#the-dokeos-autostart-row)).
 - The control surface's uid gate, control token and `--extra` parsing belong to
   `io.github.mbanucu:android-control-surface:0.4.0`, which only the Gradle APK
   resolves. The dependency-free `build.sh` APK keeps the exported provider and
@@ -30,6 +31,12 @@
   copies are pinned by `VERSION` and `SHA256SUMS`;
   [Build](build.md#updating-the-vendored-termux-libraries) is the update
   procedure. Do not edit them in place.
+- The Diag journal's read-only `TerminalView` belongs to
+  `io.github.mbanucu:android-accessible-terminal:0.3.0`. The Gradle APK resolves
+  the AAR from Maven Central; `build.sh` compiles and dexes the byte-identical
+  `classes.jar` pin under `third_party/aat-libs`. AAT is GPL-3.0-or-later,
+  matching this app's licence; see [LICENSE](../LICENSE) and
+  [android-accessible-terminal#59](https://github.com/MBanucu/android-accessible-terminal/issues/59).
 - `WifiNetworkSpecifier` (local-only mode) always needs a tap. Both modes need the saved
   passphrase unless the network is open or enhanced open (OWE).
 - The TCP scan misses the live port if another scan runs at the same time — hence the

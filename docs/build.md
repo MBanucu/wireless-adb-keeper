@@ -15,7 +15,7 @@ There are two builds, and the difference is a contract, not an accident:
 | build | command | APK | feature set | needs |
 | --- | --- | --- | --- | --- |
 | **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path, pairing (`src-pairing`, `libadb-android`), in-app DokeOS autostart (`src-autostart`, `blackview-autostart`) and the full control surface (`src-control`, `android-control-surface`) | JDK 17+, Android SDK 35, Termux `aapt2` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only, with the published Termux parser/intent from the vendored 0.1.0 pin: no dependency resolution, no native library, no pairing, no in-app autostart, no control library (provider/receiver answer an explicit not-built error) | the vendored `third_party/termux-apkbuild` and `third_party/termux-libs`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
+| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only, with the published Termux parser/intent from the vendored 0.1.0 pin and the AAT 0.3.0 journal pane: no dependency resolution, no native library, no pairing, no in-app autostart, no control library (provider/receiver answer an explicit not-built error) | the vendored `third_party/termux-apkbuild`, `third_party/termux-libs` and `third_party/aat-libs`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
 
 Gradle is canonical because it is the complete app. `build.sh` remains the
 dependency-free bootstrap: it must keep working with no network, no Gradle and
@@ -57,12 +57,23 @@ It does use the published Termux library. `src/` builds the `RUN_COMMAND`
 intent and parses the result through `io.github.mbanucu:termux-result:0.1.0` and
 `io.github.mbanucu:termux-run-command:0.1.0`, and `build.sh` puts the
 byte-identical copies from `third_party/termux-libs` on the javac classpath and
-in the dex. (It unpacks both into one throwaway jar first: the pinned
-`termux-apkbuild` 1.2.1 joins repeated `--classpath` entries with `:`, which
-`d8` 8.6 reads as a single missing file. The vendored jars are not modified.)
-This is the one library the bootstrap needs for a real feature — pinning — so
-it cannot be a not-built stub. The copies are a vendored pin, not a fork:
-nothing in `src/` duplicates the parser or the intent extras.
+in the dex. (It unpacks them, with the AAT classes below, into one throwaway
+jar first: the pinned `termux-apkbuild` 1.2.1 joins repeated `--classpath`
+entries with `:`, which `d8` 8.6 reads as a single missing file. The vendored
+jars are not modified.) The Termux library is not optional for pinning, so it
+cannot be a not-built stub. The copies are a vendored pin, not a fork: nothing
+in `src/` duplicates the parser or the intent extras.
+
+It also uses the published read-only terminal for the Diag journal.
+`MainActivity` replaces the two journal `TextView`s with
+`io.github.mbanucu.terminal.TerminalView`; `build.sh` puts the AAR's
+byte-identical `classes.jar` from `third_party/aat-libs` on the same classpath
+and in the same throwaway dex bundle. A hand-written second log pane would be
+the duplication AAT exists to remove, and the journal source stays `Diag`'s
+text: the view renders it, it does not become the store. AAT 0.3.0 is
+GPL-3.0-or-later, and this app is too under the same decision; see
+[LICENSE](../LICENSE) and
+[android-accessible-terminal#59](https://github.com/MBanucu/android-accessible-terminal/issues/59).
 
 To re-vendor, check out the tag next to this checkout and copy over the pinned
 files:
@@ -128,6 +139,51 @@ and fails if the vendored JAR or the AAR's `classes.jar` differ by one byte;
 `tools/termux-libs-test.sh` is the offline half (recorded hashes, build.sh
 wiring, no second parser). Never edit a vendored jar in place.
 
+#### Updating the vendored AAT classes
+
+`third_party/aat-libs` holds the classes `build.sh` compiles and dexes:
+
+| file | what it is |
+| --- | --- |
+| `VERSION` | the release the next two files came from, currently `0.3.0` |
+| `android-accessible-terminal-0.3.0-classes.jar` | `classes.jar` from the AAT AAR, byte-identical to the entry inside the AAR |
+| `SHA256SUMS` | the `sha256sum -c` line for that JAR |
+
+The AAR manifest and `R.txt` are not vendored: the app declares nothing from
+AAT, and the library has no resources. `MainActivity` imports only
+`TerminalView`.
+
+To move the pin:
+
+```bash
+# 1. Change android-accessible-terminal in gradle/libs.versions.toml, then let
+#    Gradle fetch it. verifyVendoredAat fails until step 2 has matching bytes.
+./gradlew verifyVendoredAat
+
+# 2. Re-vendor the AAR's classes.jar (same name, new version).
+v=0.3.0
+base=https://repo1.maven.org/maven2/io/github/mbanucu
+curl -fsSL "$base/android-accessible-terminal/$v/android-accessible-terminal-$v.aar" \
+    -o "/tmp/android-accessible-terminal-$v.aar"
+unzip -p "/tmp/android-accessible-terminal-$v.aar" classes.jar \
+    > "third_party/aat-libs/android-accessible-terminal-$v-classes.jar"
+printf '%s\n' "$v" > third_party/aat-libs/VERSION
+# Delete the previous version's jar, then rebuild the recorded hash.
+( cd third_party/aat-libs \
+    && sha256sum android-accessible-terminal-$v-classes.jar > SHA256SUMS )
+
+# 3. Prove the pin and the bootstrap.
+./gradlew verifyVendoredAat probe
+bash build.sh
+```
+
+`verifyVendoredAat` extracts `classes.jar` from the resolved AAR and compares
+its SHA-256 with the vendored file, so an edited or rebuilt JAR cannot pass as
+the published one. The Gradle APK and the bootstrap APK therefore render the
+journal with the same classes. AAT is GPL-3.0-or-later, matching this app's
+licence; the decision is recorded in [LICENSE](../LICENSE) and
+[android-accessible-terminal#59](https://github.com/MBanucu/android-accessible-terminal/issues/59).
+
 ### Canonical Gradle build
 
 ```bash
@@ -166,15 +222,17 @@ cannot update the other.
 ### Dependency policy
 
 `gradle/libs.versions.toml` owns AGP, `compileSdk`, `libadb-android`,
-`blackview-autostart`, `android-control-surface`, `termux-result` and
-`termux-run-command`; no version is a string in
-`build.gradle.kts`. `blackview-autostart` and `android-control-surface` come
+`blackview-autostart`, `android-control-surface`, `termux-result`,
+`termux-run-command` and `android-accessible-terminal`; no version is a string
+in `build.gradle.kts`. `blackview-autostart`, `android-control-surface`,
+`termux-result`, `termux-run-command` and `android-accessible-terminal` come
 from Maven Central; `libadb-android` is a JitPack artifact, so the build pins
 each one twice:
 
 - `gradle/verification-metadata.xml` carries a SHA-256 for every artifact,
   including `libadb-android`, its `spake2` transitive, `blackview-autostart`,
-  `android-control-surface`, `termux-result` and `termux-run-command`. A re-published artifact fails the build
+  `android-control-surface`, `termux-result`, `termux-run-command` and
+  `android-accessible-terminal`. A re-published artifact fails the build
   instead of entering it unnoticed; `checkDependencyPolicy` fails if any pinned
   version loses its component or artifact checksum.
 - `gradle/vendor/` is a committed, project-controlled Maven repository holding
@@ -211,6 +269,7 @@ app's `android.jar`, so neither needs a hand-written `javac` line:
 ./gradlew probeResult # termux-result TermuxResult: the RESULT-line parser, no device
 ./gradlew probeTermuxLibs # the vendored termux-libs 0.1.0 pin and build.sh wiring
 ./gradlew verifyVendoredTermux # the vendored bytes against the resolved artifacts
+./gradlew verifyVendoredAat # the vendored AAT classes against the resolved AAR
 ./gradlew probeScripts # the scripts and tests/device.sh with a fake adb
 ./gradlew probeDeviceTooling # tests/device.sh: flags, recording, artifacts, restore
 ./gradlew probeBuildTooling # wrapper hash guard and the Termux script's env handling

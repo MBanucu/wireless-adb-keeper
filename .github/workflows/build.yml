@@ -161,6 +161,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           ( cd third_party/termux-apkbuild && sha256sum -c SHA256SUMS )
           ( cd third_party/termux-libs && sha256sum -c SHA256SUMS )
+          ( cd third_party/aat-libs && sha256sum -c SHA256SUMS )
 
       - name: Build the bootstrap APK
         run: bash build.sh
@@ -174,9 +175,9 @@ jobs:
           "$SDK/build-tools/35.0.0/aapt2" dump badging wifidebug.apk \
             | grep "versionCode='11'" > /dev/null
           unzip -l wifidebug.apk | grep -E 'classes\.dex|AndroidManifest\.xml'
-          # #113: the bootstrap has no AAR, so the library's accessibility
-          # service must not be declared. A present one would mean the walk was
-          # copied back into src/.
+          # #113: the bootstrap has no blackview-autostart AAR, so that
+          # library's accessibility service must not be declared. A present one
+          # would mean the walk was copied back into src/.
           if "$SDK/build-tools/35.0.0/aapt2" dump xmltree wifidebug.apk \
               --file AndroidManifest.xml | grep -q 'AutostartService'; then
             echo "the bootstrap APK declares the library's autostart service" >&2

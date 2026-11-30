@@ -370,6 +370,24 @@ ui_sequence() {
 
 # ------------------------------------------------------------- semantic UI
 
+# One UI tree for structure and bounds. With the recorder active this must not
+# be `uiautomator dump`: that starts its own UiAutomation and stops the
+# screenstream accessibility service, ending the recording. `SNAP xml` asks the
+# recorder for the same hierarchy (it is the XmlEncoder's uiautomator shape) and
+# leaves it running; tier 1 falls back to the only tree a bare adb shell has.
+ui_tree() {
+    if stream_is_active; then
+        _last "screenstream ui snapshot xml"
+        stream_request SNAP xml || return 1
+        case $STREAM_REPLY in
+            path=*) cat "$DEVICE_STREAM_DIR/${STREAM_REPLY#path=}" ;;
+            *) return 1 ;;
+        esac
+    else
+        ui_dump
+    fi
+}
+
 # Tier 1 has no accessibility APK: `uiautomator dump` writes an XML tree on the
 # device and the helpers below read text out of it. A check names a string, never
 # a coordinate, so a layout change is a failure of the check, not of the test.
@@ -388,9 +406,11 @@ ui_dump() {
 }
 
 # One node per line, so grep and the assertions do not depend on the dump being
-# pretty-printed (it is one long line on most releases).
+# pretty-printed (it is one long line on most releases). screenstream's XML is
+# indented while uiautomator's is not; both are split at the tag boundary and
+# the indentation is dropped, so a node line is `<node ...` either way.
 ui_nodes() {
-    sed 's/>/>\n/g' | sed -n '/^<node /p'
+    sed 's/>/>\n/g' | sed -n 's/^[[:space:]]*<node /<node /p'
 }
 
 # Every node whose attributes contain the text, or the accessibility label. The

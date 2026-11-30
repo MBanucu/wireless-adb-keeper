@@ -69,9 +69,9 @@ check_file "build.sh unpacks termux-result" "$ROOT/build.sh" \
 check_file "build.sh unpacks termux-run-command" "$ROOT/build.sh" \
     'jar xf "\$termux_command"'
 check_file "build.sh compiles against the bundled pin" "$ROOT/build.sh" \
-    '--classpath "\$termux_bundle"'
+    '--classpath "\$vendor_bundle"'
 check_file "build.sh dexes the bundled pin" "$ROOT/build.sh" \
-    '--include "\$termux_bundle"'
+    '--include "\$vendor_bundle"'
 check_file "tests/unit.sh puts the parser on the test classpath" "$ROOT/tests/unit.sh" \
     'termux_result_jar'
 check_file "PinnedPort sends the library intent" \

@@ -13,6 +13,7 @@ import hashlib
 import re
 import subprocess
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +58,69 @@ class VendoredToolTests(unittest.TestCase):
                          for path in VENDOR.rglob("*") if path.is_file())
         self.assertEqual(["SHA256SUMS", "VERSION", "bin/apkbuild",
                           "lib/apkbuild.sh"], present)
+
+
+class VendoredAatTests(unittest.TestCase):
+    """The Diag journal's TerminalView is one published artifact, pinned twice.
+
+    Gradle resolves the AAR from Maven Central; build.sh has no resolution, so
+    it reads the byte-identical classes.jar from third_party/aat-libs. These
+    checks keep the version, the bytes and the wiring together.
+    """
+
+    VENDOR = ROOT / "third_party" / "aat-libs"
+    CATALOG = ROOT / "gradle" / "libs.versions.toml"
+    ACTIVITY = ROOT / "src" / "io" / "github" / "mbanucu" / "wirelessadbkeeper" / "MainActivity.java"
+
+    def test_the_catalog_pins_the_same_release(self):
+        version = (self.VENDOR / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual("0.3.0", version)
+        catalog = self.CATALOG.read_text(encoding="utf-8")
+        self.assertIn(
+            f'android-accessible-terminal = "{version}"', catalog)
+        self.assertIn(
+            'module = "io.github.mbanucu:android-accessible-terminal"', catalog)
+
+    def test_the_classes_jar_is_the_published_entry(self):
+        version = (self.VENDOR / "VERSION").read_text(encoding="utf-8").strip()
+        classes = self.VENDOR / f"android-accessible-terminal-{version}-classes.jar"
+        self.assertTrue(classes.is_file())
+        sums = (self.VENDOR / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(1, len(sums), sums)
+        digest, name = sums[0].split()
+        self.assertEqual(classes.name, name)
+        self.assertEqual(digest, hashlib.sha256(classes.read_bytes()).hexdigest())
+        # The AAR itself is the published 0.3.0 artifact; the vendored file is
+        # its classes.jar entry, not a rebuilt or shaded jar. The AAR digest is
+        # the same one gradle/verification-metadata.xml carries.
+        metadata = (ROOT / "gradle" / "verification-metadata.xml").read_text(encoding="utf-8")
+        self.assertIn(
+            "8ae54590a8b2ad6b45ec1fcfd124d6915e72215762380a745c6627806455621a",
+            metadata)
+        with zipfile.ZipFile(classes) as jar:
+            self.assertIn(
+                "io/github/mbanucu/terminal/TerminalView.class", jar.namelist())
+            self.assertFalse(
+                any(name.startswith("android/") or name.startswith("androidx/")
+                    for name in jar.namelist()))
+
+    def test_bootstrap_unpacks_and_dexes_the_pin(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("third_party/aat-libs", script)
+        self.assertIn('jar xf "$aat_classes"', script)
+        self.assertIn('--include "$vendor_bundle"', script)
+        self.assertIn("--release 8", script)
+
+    def test_the_activity_uses_read_only_terminal_views(self):
+        activity = self.ACTIVITY.read_text(encoding="utf-8")
+        self.assertIn("private TerminalView diagJournal;", activity)
+        self.assertIn("private TerminalView diagPrevious;", activity)
+        self.assertIn("setReadOnly(true)", activity)
+        self.assertIn(".appendLine(", activity)
+        self.assertNotIn("diagJournal.setText", activity)
+        self.assertNotIn("diagPrevious.setText", activity)
+        self.assertNotIn("diagJournal.setTextIsSelectable", activity)
+        self.assertNotIn("diagPrevious.setTextIsSelectable", activity)
 
 
 class BuildScriptTests(unittest.TestCase):

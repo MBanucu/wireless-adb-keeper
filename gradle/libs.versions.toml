@@ -47,6 +47,13 @@ android-control-surface = "0.4.0"
 termux-result = "0.1.0"
 termux-run-command = "0.1.0"
 
+# The read-only log pane (TerminalView) for the Diag journal. Published on Maven
+# Central; Gradle resolves it, and build.sh compiles and dexes the byte-identical
+# classes.jar pin under third_party/aat-libs. AAT is GPL-3.0-or-later, matching
+# this app's licence (see LICENSE and AAT#59). Keep the version and both pins
+# together; docs/build.md records them.
+android-accessible-terminal = "0.3.0"
+
 [libraries]
 # Pairing (SPAKE2 + TLS) only; build.sh never sees this and its APK has no
 # dependency, no native library and no pairing screen.
@@ -66,6 +73,11 @@ android-control-surface = { module = "io.github.mbanucu:android-control-surface"
 # same calls against the vendored jar, so pinning keeps working without Gradle.
 termux-result = { module = "io.github.mbanucu:termux-result", version.ref = "termux-result" }
 termux-run-command = { module = "io.github.mbanucu:termux-run-command", version.ref = "termux-run-command" }
+
+# The read-only TerminalView (and its rows/selection/copy) for the Diag journal.
+# build.sh has no Maven resolution, so it uses third_party/aat-libs; the Gradle
+# APK resolves this same published AAR from Maven Central.
+android-accessible-terminal = { module = "io.github.mbanucu:android-accessible-terminal", version.ref = "android-accessible-terminal" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

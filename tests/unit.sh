@@ -54,18 +54,27 @@ fi
 
 # The Termux result parser and contract are the published 0.1.0 library, read
 # from the same vendored pin build.sh dexes. The AAR's classes are not needed
-# here: the suites only touch the pure-Java parser.
+# on the run classpath: the suites only touch the pure-Java parser.
 termux_libs=$root/third_party/termux-libs
 termux_version=$(cat "$termux_libs/VERSION")
 termux_result_jar=$termux_libs/termux-result-$termux_version.jar
 termux_command_jar=$termux_libs/termux-run-command-$termux_version-classes.jar
-for jar in "$termux_result_jar" "$termux_command_jar"; do
+
+# MainActivity imports the published AAT TerminalView, so the app compile also
+# needs the byte-identical classes.jar pin that build.sh dexes. No suite runs
+# Android view code; this stays on the compile classpath only.
+aat_libs=$root/third_party/aat-libs
+aat_version=$(cat "$aat_libs/VERSION")
+aat_classes_jar=$aat_libs/android-accessible-terminal-$aat_version-classes.jar
+
+for jar in "$termux_result_jar" "$termux_command_jar" "$aat_classes_jar"; do
     if [ ! -f "$jar" ]; then
-        echo "FAIL missing $jar; restore third_party/termux-libs" >&2
+        echo "FAIL missing $jar; restore its third_party pin" >&2
         exit 1
     fi
 done
 lib_cp=$termux_result_jar:$termux_command_jar
+compile_lib_cp=$lib_cp:$aat_classes_jar
 
 # With a jar, compile the whole app: the suites may then reach any class and
 # the run classpath still has no android.jar. Without one, keep only the sources
@@ -123,7 +132,7 @@ current=$listing.new
         printf ' %s' "$(stat -c '%Y:%s' "$android_jar")"
     fi
     printf '\n'
-    for jar in "$termux_result_jar" "$termux_command_jar"; do
+    for jar in "$termux_result_jar" "$termux_command_jar" "$aat_classes_jar"; do
         printf '%s %s\n' "$(stat -c '%Y:%s' "$jar")" "$jar"
     done
     for file in "${sources[@]}" "${test_sources[@]}"; do
@@ -139,7 +148,7 @@ if [ ! -f "$listing" ] || [ ! -d "$work" ] || ! cmp -s "$current" "$listing"; th
     mkdir -p "$work"
     javac_args=(-nowarn --release 17 -encoding UTF-8 -d "$work")
     if [ -n "$android_jar" ]; then
-        javac_args+=(-cp "$android_jar:$lib_cp")
+        javac_args+=(-cp "$android_jar:$compile_lib_cp")
     else
         javac_args+=(-cp "$lib_cp")
     fi

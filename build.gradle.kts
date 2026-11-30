@@ -352,6 +352,9 @@ abstract class CheckDependencyPolicy : DefaultTask() {
     abstract val termuxRunCommandVersion: Property<String>
 
     @get:Input
+    abstract val androidAccessibleTerminalVersion: Property<String>
+
+    @get:Input
     abstract val generatingMetadata: Property<Boolean>
 
     @get:InputFiles
@@ -386,6 +389,8 @@ abstract class CheckDependencyPolicy : DefaultTask() {
                 termuxResultVersion.get()) to "jar",
             Triple("io.github.mbanucu", "termux-run-command",
                 termuxRunCommandVersion.get()) to "aar",
+            Triple("io.github.mbanucu", "android-accessible-terminal",
+                androidAccessibleTerminalVersion.get()) to "aar",
         )
         for ((coordinate, extension) in dependencies) {
             val (group, name, version) = coordinate
@@ -406,8 +411,9 @@ abstract class CheckDependencyPolicy : DefaultTask() {
             "dependency policy: libadb-android ${libadbVersion.get()}, " +
                 "blackview-autostart ${blackviewAutostartVersion.get()}, " +
                 "android-control-surface ${androidControlSurfaceVersion.get()}, " +
-                "termux-result ${termuxResultVersion.get()} and " +
-                "termux-run-command ${termuxRunCommandVersion.get()} " +
+                "termux-result ${termuxResultVersion.get()}, " +
+                "termux-run-command ${termuxRunCommandVersion.get()} and " +
+                "android-accessible-terminal ${androidAccessibleTerminalVersion.get()} " +
                 "have verification checksums"
         )
     }
@@ -450,6 +456,7 @@ val checkDependencyPolicy = tasks.register<CheckDependencyPolicy>("checkDependen
     androidControlSurfaceVersion.set(libs.versions.android.control.surface)
     termuxResultVersion.set(libs.versions.termux.result)
     termuxRunCommandVersion.set(libs.versions.termux.run.command)
+    androidAccessibleTerminalVersion.set(libs.versions.android.accessible.terminal)
     generatingMetadata.set(gradle.startParameter.writeDependencyVerifications.isNotEmpty())
     verificationMetadata.from(layout.projectDirectory.file("gradle/verification-metadata.xml"))
 }
@@ -527,6 +534,14 @@ dependencies {
     // here Gradle resolves the published artifacts instead.
     implementation(libs.termux.result)
     implementation(libs.termux.run.command)
+    // The read-only TerminalView that renders the Diag journal: rows for a
+    // screen reader, its own scrollback and selection copy. Copy-all reads
+    // Diag.journal() instead of screenText(), so wrapped rows cannot change the
+    // text. AAT is GPL-3.0-or-later; the app-level licence decision is tracked
+    // in android-accessible-terminal#59. build.sh has no resolution, so it
+    // compiles and dexes the byte-identical classes.jar pin under
+    // third_party/aat-libs rather than a second copy of the view.
+    implementation(libs.android.accessible.terminal)
 }
 
 tasks.named("preBuild") {
@@ -685,6 +700,71 @@ abstract class VerifyVendoredTermux : DefaultTask() {
     }
 }
 
+/**
+ * The same proof for the AAT pin: build.sh dexes
+ * {@code third_party/aat-libs/...-classes.jar}, and the Gradle APK resolves the
+ * published AAR. The dashes must match or the two APKs render the journal with
+ * different code.
+ */
+@DisableCachingByDefault(because = "Compares vendored bytes with resolved artifacts")
+abstract class VerifyVendoredAat : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val artifacts: ConfigurableFileCollection
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val vendoredDir: DirectoryProperty
+
+    @TaskAction
+    fun verify() {
+        val dir = vendoredDir.get().asFile
+        val version = File(dir, "VERSION").readText().trim()
+        val aar = artifacts.files.firstOrNull {
+            it.name == "android-accessible-terminal-$version.aar"
+        } ?: throw GradleException(
+            "resolved artifacts have no android-accessible-terminal-$version.aar"
+        )
+        val vendored = File(
+            dir, "android-accessible-terminal-$version-classes.jar"
+        )
+        val classes = ZipFile(aar).use { zip ->
+            val entry = zip.getEntry("classes.jar")
+                ?: throw GradleException("$aar has no classes.jar")
+            zip.getInputStream(entry).use { input ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+                digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            }
+        }
+        if (classes != sha256(vendored)) {
+            throw GradleException(
+                "third_party/aat-libs/${vendored.name} does not match the AAR " +
+                    "from Maven Central; re-vendor it (docs/build.md) instead of editing it"
+            )
+        }
+        logger.lifecycle("AAT vendor pin: $version matches Maven Central")
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+}
+
 val probeTermuxArtifacts = configurations.create("probeTermuxArtifacts") {
     isCanBeConsumed = false
     isCanBeResolved = true
@@ -700,6 +780,22 @@ val verifyVendoredTermux = tasks.register<VerifyVendoredTermux>("verifyVendoredT
     description = "Fails when third_party/termux-libs drifts from the resolved 0.1.0 artifacts."
     artifacts.from(probeTermuxArtifacts)
     vendoredDir.set(termuxLibs)
+}
+
+val probeAatArtifacts = configurations.create("probeAatArtifacts") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+dependencies {
+    probeAatArtifacts(libs.android.accessible.terminal)
+}
+
+val verifyVendoredAat = tasks.register<VerifyVendoredAat>("verifyVendoredAat") {
+    group = "verification"
+    description = "Fails when third_party/aat-libs drifts from the resolved AAT AAR."
+    artifacts.from(probeAatArtifacts)
+    vendoredDir.set(layout.projectDirectory.dir("third_party/aat-libs"))
 }
 
 val compileProbes = tasks.register<JavaCompile>("compileProbes") {
@@ -836,6 +932,7 @@ tasks.register("probe") {
         probeResult,
         probeTermuxLibs,
         verifyVendoredTermux,
+        verifyVendoredAat,
         probeScripts,
         probeBuildTooling,
         checkAdbHarness,
@@ -847,8 +944,8 @@ tasks.register("probe") {
 // named; that keeps `./gradlew test` meaningful even though there is no JUnit
 // dependency to run.
 tasks.matching { it.name == "test" }.configureEach {
-    dependsOn(checkStagedManifest, checkDependencyPolicy, probeUnit, probeDiag, probeToken, probeResult, probeTermuxLibs, verifyVendoredTermux, probeScripts, probeBuildTooling, checkAdbHarness)
+    dependsOn(checkStagedManifest, checkDependencyPolicy, probeUnit, probeDiag, probeToken, probeResult, probeTermuxLibs, verifyVendoredTermux, verifyVendoredAat, probeScripts, probeBuildTooling, checkAdbHarness)
 }
 tasks.named("check") {
-    dependsOn(checkStagedManifest, checkDependencyPolicy, probeUnit, probeDiag, probeToken, probeResult, probeTermuxLibs, verifyVendoredTermux, probeScripts, probeBuildTooling, checkAdbHarness)
+    dependsOn(checkStagedManifest, checkDependencyPolicy, probeUnit, probeDiag, probeToken, probeResult, probeTermuxLibs, verifyVendoredTermux, verifyVendoredAat, probeScripts, probeBuildTooling, checkAdbHarness)
 }

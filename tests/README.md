@@ -236,7 +236,7 @@ bash tests/device.sh --serial 127.0.0.1:5555
 bash tests/device.sh --no-record     # tier 1 only: no screenstream session
 bash tests/device.sh --connect       # opt in to setup auto-reconnect
 bash tests/device.sh --restore       # put back a dead run's state
-bash tests/device.sh --slow          # add cap.sh (210 mode changes, in parallel)
+bash tests/device.sh --slow          # add cap.sh (210 mode changes) and diagui.sh
 bash tests/device.sh --allow-reboot  # opt in to the #39 reboot in recovery.sh
 DEVICE_WIFI_SSID=WP22 DEVICE_WIFI_PASSPHRASE=... \
     bash tests/device.sh --only wifi # opt-in real-network check
@@ -345,9 +345,11 @@ verified. On the recorded tier it also means the run left a playable MP4 and a
 `run.json` whose marks place each suite and failure on its clock. The
 `uiautomator` fallback and the screenstream protocol are exercised without a
 device by `tools/device-tooling-test.sh` (a fake dump, a fake session and a
-fake adb). The Diag and Network pages still have no semantic check of their own;
-the run records them if a check visits them. The reboot path is still opt-in and
-cannot run on this phone, which is both the host and the target.
+fake adb). `diag.sh` checks the rendered journal pane and `diagui.sh` drives the
+long 200-event journal through the pane's row nodes, scrollback, copy-all and
+selection copy; the Network page still has no semantic check of its own. The
+reboot path is still opt-in and cannot run on this phone, which is both the host
+and the target.
 
 ### Layout
 
@@ -363,6 +365,7 @@ tests/
   device/errors.sh                  # unknown method, missing SSID, gate
   device/reach.sh                   # timed adb reachability, auto-heal off
   device/cap.sh                     # slow: the 200-event ring
+  device/diagui.sh                  # slow: the long journal as the AAT pane
   device/screenstream_session.py    # one recording run, driven over stdin/stdout
 tools/device-tooling-test.sh        # fake adb/session/connect, no device
 tests/out/device-state/             # saved state, only while a run needs it
@@ -376,9 +379,12 @@ otherwise change the phone without a snapshot. Adding a suite is a file drop;
 
 `lib.sh` has the semantic-UI and evidence primitives:
 
-- `ui_dump`, `ui_find`, `ui_text`, `assert_ui_contains`, `assert_ui_absent`:
-  text and content descriptions. With the recorder these two assertions are
-  `expect`/`expect-gone` sequences; tier 1 reads the same text from a dump.
+- `ui_tree`, `ui_dump`, `ui_find`, `ui_text`, `assert_ui_contains`,
+  `assert_ui_absent`: text, content descriptions and bounds. `ui_tree` takes one
+  recorder snapshot while screenstream runs (a `uiautomator dump` would stop its
+  accessibility service); tier 1 falls back to `ui_dump`. With the recorder the
+  two assertions are `expect`/`expect-gone` sequences; tier 1 reads the same
+  text from a dump.
 - `ui_tap_text`, `ui_tap_id`, `ui_tap_until`, `ui_wait_text`,
   `ui_wait_change`, `ui_expect_text`, `ui_expect_contains`,
   `ui_expect_absent`: a selector, never a hard-coded coordinate. With the

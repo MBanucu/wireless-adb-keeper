@@ -29,18 +29,23 @@ Neither half can be solved by the app alone:
 ## Requirements
 
 - Android 10+ (network suggestions), tested on Android 15, unrooted.
-- Bootstrap APK (`build.sh`): the vendored `third_party/termux-apkbuild` and
+- Bootstrap APK (`build.sh`): the vendored `third_party/termux-apkbuild`,
   `third_party/termux-libs` (the `termux-result`/`termux-run-command` 0.1.0
-  pin), JDK 17+, and an Android SDK with platform 35 and build-tools 35.0.0
+  pin) and `third_party/aat-libs` (the `android-accessible-terminal` 0.3.0
+  classes), JDK 17+, and an Android SDK with platform 35 and build-tools 35.0.0
   (`aapt2`, `d8`, `zipalign`, `apksigner`); Termux's `aapt`/`d8`/`apksigner`
   packages and an `android.jar` also work.
 - Canonical APK (`tools/termux-build.sh`): JDK 17+, Android SDK platform 35, and
   Termux's bionic `aapt2` (`pkg install aapt`). The wrapper pins Gradle 9.9.2
   and AGP 9.5.2, and the APK resolves `io.github.mbanucu:blackview-autostart:0.2.0`,
   `io.github.mbanucu:android-control-surface:0.4.0`,
-  `io.github.mbanucu:termux-result:0.1.0` and
-  `io.github.mbanucu:termux-run-command:0.1.0` (all Maven Central) and
+  `io.github.mbanucu:termux-result:0.1.0`,
+  `io.github.mbanucu:termux-run-command:0.1.0` and
+  `io.github.mbanucu:android-accessible-terminal:0.3.0` (all Maven Central) and
   `com.github.MuntashirAkon:libadb-android:3.1.1`.
+  AAT is GPL-3.0-or-later, as is this app; see the [Licence](#licence) section
+  and
+  [android-accessible-terminal#59](https://github.com/MBanucu/android-accessible-terminal/issues/59).
 - For the watchdog: `python3`, `adb-harness[mdns]==0.2.3` (optional; enables
   mDNS discovery — `bash tools/setup-adb-harness.sh`), `termux-wake-lock`
   (Termux:API not required for the lock itself; the `termux-wake-lock` binary ships

@@ -14,8 +14,14 @@ not only in `logcat`.
 - **Diag tab** in the app: a `key=value` snapshot (uptime, process start, the
   `oem.autostart` boot gate, unlock state, mode, service, wireless flag, port
   5555, the last `pin_result` and `wifi_result`, the `perm.*` permission audit,
-  key and certificate presence, journal size) above the recent events, with
-  **Copy diagnostics** and **Refresh**. The audit lists every capability with
+  key and certificate presence, journal size) above the recent events. The
+  snapshot stays structured text; the journal and the kept previous journal are
+  read-only `TerminalView` panes with their own scrollback and row nodes. A pane
+  follows new lines until you scroll back. **Copy journal** and **Copy previous
+  journal** copy exactly the `Diag` text, **Copy selected text** copies only the
+  touch-and-hold selection, and **Copy diagnostics** keeps the snapshot-and-
+  journal report. **Refresh** re-reads the snapshot and both journals and
+  returns the pane to the newest line. The audit lists every capability with
   granted/not granted and the exact command that fixes it, so a revoked
   `WRITE_SECURE_SETTINGS` is visible before anything is pressed.
 - **From adb** (and therefore from a script):
@@ -214,12 +220,17 @@ none of the four codes above is written, so the journal behaves as before.
 
 ## Sharing a report
 
-**Copy diagnostics** puts the snapshot and the journal on the clipboard.
-**Share diagnostics** sends the same text as one `ACTION_SEND` block, so a
-report can go straight into a GitHub issue without a laptop. The block is, in
-order: the `key=value` snapshot, `-- journal (oldest first) --`, and, when one
-is kept, `-- previous build ... --` with that file's lines. Nothing else is
-added, so the text in the issue is the text the page shows.
+**Copy journal** puts the current journal on the clipboard exactly as `Diag`
+reads it, and the note under the buttons reports the line and character count
+the app read back from the clipboard. **Copy selected text** copies only the
+touch-and-hold selection in either pane. **Copy previous journal** does the same
+for the kept block. **Copy diagnostics** puts the snapshot, the current journal
+and any kept previous journal on the clipboard. **Share diagnostics** sends the
+same text as one `ACTION_SEND`
+block, so a report can go straight into a GitHub issue without a laptop. The
+block is, in order: the `key=value` snapshot, `-- journal (oldest first) --`,
+and, when one is kept, `-- previous build ... --` with that file's lines.
+Nothing else is added, so the text in the issue is the text the page shows.
 
 ## Journal length and rotation
 
