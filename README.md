@@ -1,5 +1,7 @@
 # Wireless ADB Keeper
 
+![Three panels: the ongoing Wireless ADB Keeper notification saying "Keeping wireless debugging enabled - auto-connect via suggestion", Developer options with "Use wireless debugging" on, and a terminal where adb devices answers 192.168.77.x:5555 device](docs/images/notification-and-pinned-port.png)
+
 Keeps Android **wireless debugging** enabled while Wi-Fi is connected, auto-reconnects
 to a chosen Wi-Fi network (silently, via a network suggestion), keeps a Termux-side
 watchdog attached to adbd even though adbd changes port every time it restarts, and
