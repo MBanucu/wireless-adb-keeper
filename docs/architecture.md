@@ -97,8 +97,9 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   range, pinned-port default, mDNS, the phone's `/proc/net/tcp` table, the loopback
   scan, and connect-and-verify. Sourced by the other scripts so they cannot drift
   apart again.
-- Reboot/unlock live in the sibling `phone-link-tools` repository: `reboot.sh`
-  waits for the new boot, `unlock.sh` clears the keyguard.
+- Reboot/unlock live in the sibling `phone-tools` package: `phone-reboot` waits
+  for the new boot and a responsive package manager, `phone-unlock` clears the
+  keyguard.
 - `io.github.mbanucu:blackview-autostart:0.2.0` — owns the DokeOS autostart
   screen walk, the accessibility service (`AutostartService`), the in-app
   command receiver, the boot recorder and the settled `AutostartOutcome`.

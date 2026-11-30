@@ -5,7 +5,7 @@
 #   ./scripts/prelock-eval.sh            # wait for boot, settle 10 s, report
 #   ./scripts/prelock-eval.sh --settle 20
 #
-# It never unlocks; ../phone-link-tools/unlock.sh does that.
+# It never unlocks; `phone-unlock` from phone-tools does that.
 set -uo pipefail
 
 SERIAL=${PHONE_SERIAL:-}
