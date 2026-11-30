@@ -360,11 +360,14 @@ _last "am force-stop $PKG"
 dev_adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
 _last "am start -n $PKG/.MainActivity"
 dev_adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
-if ui_tap_until "Diag" "Recent events" 15000; then
+# The snapshot is longer than one screen on the phone, so the Recent events
+# label is below the fold. Gate on the page title; reveal_pane scrolls to the
+# pane from there.
+if ui_tap_until "Diag" "Diagnostics" 15000; then
     ok_line "the long journal opens on the Diag page"
 else
     _assert_fail "the long journal opens on the Diag page" \
-        "the Recent events section" "$(ui_tree | ui_text)"
+        "the Diagnostics title" "$(ui_tree | ui_text)"
 fi
 
 if ! xml=$(reveal_pane); then
