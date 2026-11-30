@@ -64,7 +64,12 @@ DEVICE_SCREENSTREAM_TIMEOUT=${DEVICE_SCREENSTREAM_TIMEOUT:-30}
 DEVICE_STREAM_START_TIMEOUT=${DEVICE_STREAM_START_TIMEOUT:-180}
 DEVICE_STREAM_REQUEST_TIMEOUT=${DEVICE_STREAM_REQUEST_TIMEOUT:-60}
 DEVICE_STREAM_DIR=${DEVICE_STREAM_DIR:-}
+DEVICE_STREAM_REQ_FIFO=
+DEVICE_STREAM_REP_FIFO=
+DEVICE_STREAM_REQ_FD=
+DEVICE_STREAM_REP_FD=
 DEVICE_STREAM_ACTIVE=0
+DEVICE_STREAM_CLOSE_TIMEOUT=${DEVICE_STREAM_CLOSE_TIMEOUT:-30}
 STREAM_PID=
 STREAM_REPLY=
 
@@ -359,25 +364,37 @@ interrupted() {
     exit "$code"
 }
 
-# Close the coprocess and reap it. The write end is closed first so a session
-# still waiting on stdin sees EOF and runs its restore path.
+# Close the transport and reap the session. Closing the request side first gives
+# a session still reading it EOF, so it runs its own restore path; the reply side
+# stays open until the session has had time to finish and write its last line.
+# A watchdog makes the wait bounded because a session stuck in adb must not hold
+# the runner.
 _screenstream_close() {
-    local read_fd=${DEVICE_STREAM_PROC[0]:-} write_fd=${DEVICE_STREAM_PROC[1]:-} i=0
+    local req_fd=${DEVICE_STREAM_REQ_FD:-} rep_fd=${DEVICE_STREAM_REP_FD:-}
+    local watchdog
     DEVICE_STREAM_ACTIVE=0
-    # EOF first: a session still reading stdin then runs its own restore path.
-    [ -n "$write_fd" ] && eval "exec $write_fd>&-" 2>/dev/null || true
-    if [ -n "${STREAM_PID:-}" ]; then
-        # wait has no timeout; a session stuck in adb must not hold the runner.
-        while kill -0 "$STREAM_PID" 2>/dev/null && [ "$i" -lt 50 ]; do
-            sleep 0.1
-            i=$((i + 1))
-        done
-        kill -0 "$STREAM_PID" 2>/dev/null && kill -TERM "$STREAM_PID" 2>/dev/null || true
-        wait "$STREAM_PID" 2>/dev/null || true
+    if [ -n "$req_fd" ]; then
+        eval "exec $req_fd>&-" 2>/dev/null || true
     fi
-    [ -n "$read_fd" ] && eval "exec $read_fd<&-" 2>/dev/null || true
+    if [ -n "${STREAM_PID:-}" ]; then
+        ( sleep "$DEVICE_STREAM_CLOSE_TIMEOUT"
+          kill -TERM "$STREAM_PID" 2>/dev/null || true ) &
+        watchdog=$!
+        wait "$STREAM_PID" 2>/dev/null || true
+        kill "$watchdog" 2>/dev/null || true
+        wait "$watchdog" 2>/dev/null || true
+    fi
+    if [ -n "$rep_fd" ]; then
+        eval "exec $rep_fd>&-" 2>/dev/null || true
+    fi
+    if [ -n "${DEVICE_STREAM_REQ_FIFO:-}" ]; then
+        rm -f "$DEVICE_STREAM_REQ_FIFO" "$DEVICE_STREAM_REP_FIFO" 2>/dev/null || true
+    fi
+    DEVICE_STREAM_REQ_FD=
+    DEVICE_STREAM_REP_FD=
+    DEVICE_STREAM_REQ_FIFO=
+    DEVICE_STREAM_REP_FIFO=
     STREAM_PID=
-    unset DEVICE_STREAM_PROC
 }
 
 # The default tier: one screenstream run for the whole suite pass. The helper
@@ -413,16 +430,56 @@ screenstream_start() {
         tier_note=' (screenstream unavailable)'
         return 0
     }
-    local -a args=(--out "$DEVICE_STREAM_DIR" --adb "$adb"
+    local ipc=$DEVICE_STREAM_DIR/ipc
+    mkdir -p "$ipc" || {
+        printf 'recording: screenstream unavailable: cannot create %s; tier 1 (uiautomator)\n' \
+            "$ipc"
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    }
+    DEVICE_STREAM_REQ_FIFO=$ipc/requests
+    DEVICE_STREAM_REP_FIFO=$ipc/replies
+    rm -f "$DEVICE_STREAM_REQ_FIFO" "$DEVICE_STREAM_REP_FIFO" 2>/dev/null || true
+    if ! mkfifo "$DEVICE_STREAM_REQ_FIFO" "$DEVICE_STREAM_REP_FIFO" 2>/dev/null; then
+        printf 'recording: screenstream unavailable: cannot create the FIFOs in %s; tier 1 (uiautomator)\n' \
+            "$ipc"
+        _screenstream_close
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    fi
+    # O_RDWR keeps the FIFOs from blocking at open and keeps a write end in this
+    # shell, so a dead session never turns a suite's write into SIGPIPE. The
+    # session opens the request side read-only and the reply side write-only, so
+    # closing our request descriptor is still an EOF for it.
+    if ! exec {DEVICE_STREAM_REQ_FD}<>"$DEVICE_STREAM_REQ_FIFO" 2>/dev/null \
+        || ! exec {DEVICE_STREAM_REP_FD}<>"$DEVICE_STREAM_REP_FIFO" 2>/dev/null; then
+        printf 'recording: screenstream unavailable: cannot open the FIFOs in %s; tier 1 (uiautomator)\n' \
+            "$ipc"
+        _screenstream_close
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    fi
+    export DEVICE_STREAM_REQ_FD DEVICE_STREAM_REP_FD
+    local -a args=(--out "$DEVICE_STREAM_DIR"
+        --requests "$DEVICE_STREAM_REQ_FIFO" --replies "$DEVICE_STREAM_REP_FIFO"
+        --adb "$adb"
         --version "$SCREENSTREAM_VERSION" --sha256 "$SCREENSTREAM_SHA256"
         --apk "$SCREENSTREAM_APK" --timeout "$DEVICE_SCREENSTREAM_TIMEOUT")
     [ -n "$serial" ] && args+=(--serial "$serial")
-    coproc DEVICE_STREAM_PROC {
-        "$DEVICE_SCREENSTREAM_CMD" "${args[@]}"
-    }
-    STREAM_PID=$DEVICE_STREAM_PROC_PID
+    # The session gets the paths, not the shell's descriptors. Close the copies
+    # it inherited so closing the request FD in the parent is a real EOF.
+    (
+        eval "exec ${DEVICE_STREAM_REQ_FD}>&- ${DEVICE_STREAM_REP_FD}>&-" \
+            2>/dev/null || true
+        exec "$DEVICE_SCREENSTREAM_CMD" "${args[@]}"
+    ) &
+    STREAM_PID=$!
+    export STREAM_PID
     if ! IFS= read -r -t "$DEVICE_STREAM_START_TIMEOUT" \
-            -u "${DEVICE_STREAM_PROC[0]}" line; then
+            -u "$DEVICE_STREAM_REP_FD" line; then
         printf 'recording: screenstream unavailable: no start reply; tier 1 (uiautomator)\n'
         _screenstream_close
         tier=1
@@ -455,7 +512,7 @@ screenstream_start() {
 # by the session after the MP4 is local; the runner only names the checks that
 # failed. The checks' verdict is already decided, so a stop problem is a note.
 screenstream_stop() {
-    local line status detail
+    local detail
     if ! stream_is_active; then
         if [ -n "${STREAM_PID:-}" ] && [ "$tier" = recorded ]; then
             printf 'recording: screenstream session was lost; the report names tier 1\n'
@@ -465,25 +522,16 @@ screenstream_stop() {
         _screenstream_close
         return 0
     fi
-    if printf 'STOP\n' >&"${DEVICE_STREAM_PROC[1]}" 2>/dev/null \
-        && IFS= read -r -t "$DEVICE_STREAM_REQUEST_TIMEOUT" \
-            -u "${DEVICE_STREAM_PROC[0]}" line; then
-        status=${line%% *}
-        detail=
-        case $line in
-            *' '*) detail=${line#* } ;;
+    if stream_request STOP; then
+        detail=$STREAM_REPLY
+        case " $detail " in
+            *" restored=true "*) ;;
+            *) printf 'recording: the screenstream restore did not report success: %s\n' \
+                "$detail" ;;
         esac
-        if [ "$status" = OK ]; then
-            case " $detail " in
-                *" restored=true "*) ;;
-                *) printf 'recording: the screenstream restore did not report success: %s\n' \
-                    "$detail" ;;
-            esac
-        else
-            printf 'recording: screenstream stop failed: %s\n' "${detail:-no reason}"
-        fi
     else
-        printf 'recording: screenstream did not stop cleanly (the checks are unaffected)\n'
+        printf 'recording: screenstream did not stop cleanly (the checks are unaffected): %s\n' \
+            "${STREAM_REPLY:-no reply}"
     fi
     _screenstream_close
     printf 'recording: %s\n' "$DEVICE_STREAM_DIR"

@@ -295,21 +295,33 @@ cat > "$BIN/screenstream-session" <<'FAKE_SESSION'
 #!/bin/sh
 set -u
 state=${FAKE_STATE:?}
-out=
+out= requests= replies=
 previous=
 for arg in "$@"; do
     case $previous in
         --out) out=$arg ;;
+        --requests) requests=$arg ;;
+        --replies) replies=$arg ;;
     esac
     previous=$arg
 done
-printf 'START out=%s\n' "$out" >> "$state/session.log"
+printf 'START out=%s requests=%s replies=%s\n' \
+    "$out" "$requests" "$replies" >> "$state/session.log"
+[ -n "$requests" ] && [ -n "$replies" ] || {
+    printf 'fake session: missing FIFO argument\n' >&2
+    exit 3
+}
+# The shell opens both FIFOs O_RDWR, so neither open blocks and no write can
+# race the reader. The session is the read-only request side and the write-only
+# reply side, exactly like tests/device/screenstream_session.py.
+exec 3<"$requests"
+exec 4>"$replies"
 if [ "${FAKE_SCREENSTREAM_FAIL_START:-0}" = 1 ]; then
-    printf 'ERR fake start failure\n'
+    printf 'ERR fake start failure\n' >&4
     exit 3
 fi
-printf 'OK version=9.9-fake out=%s\n' "$out"
-while IFS= read -r line; do
+printf 'OK version=9.9-fake out=%s\n' "$out" >&4
+while IFS= read -r line <&3; do
     printf '%s\n' "$line" >> "$state/session.log"
     command=${line%% *}
     payload=
@@ -319,19 +331,19 @@ while IFS= read -r line; do
     case $command in
         MARK)
             safe=$(printf '%s' "$payload" | sed 's/[^A-Za-z0-9_.-]/_/g')
-            printf 'OK frame=frames/%s.png offset_ms=1000\n' "$safe"
+            printf 'OK frame=frames/%s.png offset_ms=1000\n' "$safe" >&4
             ;;
-        SEQ) printf 'OK result=ok\n' ;;
-        SNAP) printf 'OK path=snapshot-01.json\n' ;;
-        FRAME) printf 'OK path=frames/frame.png\n' ;;
+        SEQ) printf 'OK result=ok\n' >&4 ;;
+        SNAP) printf 'OK path=snapshot-01.json\n' >&4 ;;
+        FRAME) printf 'OK path=frames/frame.png\n' >&4 ;;
         STOP)
-            printf 'OK out=%s mp4=screen.mp4 marks=1 gestures=1 restored=true\n' "$out"
+            printf 'OK out=%s mp4=screen.mp4 marks=1 gestures=1 restored=true\n' "$out" >&4
             exit 0
             ;;
-        *) printf 'ERR unknown command\n' ;;
+        *) printf 'ERR unknown command\n' >&4 ;;
     esac
 done
-printf 'OK out=%s mp4=screen.mp4 marks=1 gestures=1 restored=true\n' "$out"
+printf 'OK out=%s mp4=screen.mp4 marks=1 gestures=1 restored=true\n' "$out" >&4
 FAKE_SESSION
 chmod +x "$BIN/screenstream-session"
 touch "$WORK/fake.apk"
@@ -349,6 +361,7 @@ fi
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 assert_eq "the fake mode is the snapshot mode" auto-connect "$(keeper status | field mode)"
 assert_contains "the fake journal has a service start" 'svc.start' "$(journal)"
+ui_mark "suite:pass:from-suite"
 assert_ui_contains "the Diagnostics tab is in the dump" Diagnostics
 assert_ui_absent "there is no failure banner" 'fatal error'
 ui_tap Diag
@@ -624,6 +637,21 @@ if grep -q '^-s 127\.0\.0\.1:5555 shell input tap 405 2150$' "$STATE/calls.log";
 else
     check "tier 1 derives the tap from the dump" 0
     sed 's/^/     | /' "$STATE/calls.log" | tail -n 10
+fi
+
+# 4c. A suite's own ui_mark and assert_ui_contains must travel over the
+#     inherited FIFO descriptors. The old coprocess path failed here even when
+#     the runner's own marks worked, because bash refuses a coprocess FD from
+#     a subshell.
+reset
+run_case "a suite drives the recorded session" 0 -- --only pass
+saw "the suite's UI assertion passed" "ok   the Diagnostics tab is in the dump"
+if grep -q '^MARK suite:pass:from-suite$' "$STATE/session.log" \
+    && grep -q '^SEQ expect contains="Diagnostics"$' "$STATE/session.log"; then
+    check "a suite's ui_mark and assert_ui_contains used the FIFOs" 1
+else
+    check "a suite's ui_mark and assert_ui_contains used the FIFOs" 0
+    sed 's/^/     | /' "$STATE/session.log"
 fi
 
 # 5. --quiet keeps failures and the summary, not the ok lines.

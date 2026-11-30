@@ -44,6 +44,8 @@ DEVICE_UI_DUMP=${DEVICE_UI_DUMP:-/sdcard/wak-ui.xml}
 # tests/device.sh; a suite reads it to print a failure's eventual frame path.
 DEVICE_STREAM_DIR=${DEVICE_STREAM_DIR:-}
 DEVICE_STREAM_ACTIVE=${DEVICE_STREAM_ACTIVE:-0}
+DEVICE_STREAM_REQ_FD=${DEVICE_STREAM_REQ_FD:-}
+DEVICE_STREAM_REP_FD=${DEVICE_STREAM_REP_FD:-}
 # Setup may heal an empty `adb devices` only when asked, and every attempt is
 # logged. Off by default: a reachability check must not be healed silently.
 DEVICE_AUTOHEAL=${DEVICE_AUTOHEAL:-0}
@@ -310,13 +312,17 @@ wait_for_port() {
 
 # -------------------------------------------------- screenstream session
 
-# tests/device.sh starts one long-lived `Run` and keeps its stdin/stdout in the
-# DEVICE_STREAM_PROC coprocess. These helpers are the only writers, so a suite
-# subshell (which inherits the descriptors) can mark a check and drive the UI
-# without knowing anything about Python. A recorder that is not active returns
-# 1, and the tier-1 helpers below answer the same check with a uiautomator dump.
+# tests/device.sh starts one long-lived `Run` and talks to it over two FIFOs in
+# the run directory. The main shell opens them once as explicit descriptors;
+# those descriptors are inherited by every suite subshell, unlike a coprocess's
+# descriptors (bash refuses those from a subshell). These helpers are the only
+# writers, so a suite can mark a check and drive the UI without knowing anything
+# about Python. A recorder that is not active returns 1, and the tier-1 helpers
+# below answer the same check with a uiautomator dump.
 stream_is_active() {
-    [ "${DEVICE_STREAM_ACTIVE:-0}" = 1 ] && [ -n "${DEVICE_STREAM_PROC[1]:-}" ]
+    [ "${DEVICE_STREAM_ACTIVE:-0}" = 1 ] \
+        && [ -n "${DEVICE_STREAM_REQ_FD:-}" ] \
+        && [ -n "${DEVICE_STREAM_REP_FD:-}" ]
 }
 
 # One request, one reply. The protocol is `<VERB> <payload>` and `OK`/`ERR` plus
@@ -327,12 +333,12 @@ stream_request() {
     local verb=$1 payload=${2-} line status detail
     stream_is_active || return 1
     if ! printf '%s %s\n' "$verb" "$payload" \
-            >&"${DEVICE_STREAM_PROC[1]}" 2>/dev/null; then
+            >&"${DEVICE_STREAM_REQ_FD}" 2>/dev/null; then
         DEVICE_STREAM_ACTIVE=0
         return 1
     fi
     if ! IFS= read -r -t "${DEVICE_STREAM_REQUEST_TIMEOUT:-60}" \
-            -u "${DEVICE_STREAM_PROC[0]}" line; then
+            -u "${DEVICE_STREAM_REP_FD}" line; then
         printf 'recording: screenstream did not answer %s\n' "$verb" >&2
         DEVICE_STREAM_ACTIVE=0
         return 1
