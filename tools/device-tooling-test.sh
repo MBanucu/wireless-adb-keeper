@@ -240,6 +240,36 @@ exit 0
 FAKE_ADB
 chmod +x "$BIN/adb"
 
+cat > "$BIN/phone-prepare" <<'FAKE_PREPARE'
+#!/bin/sh
+set -u
+state=${FAKE_STATE:?}
+printf '%s\n' "$*" >> "$state/prepare.log"
+case " $* " in
+    *" --restore "*)
+        printf '{"serial":"127.0.0.1:5555","restored":true,"stay_on":"usb"}\n'
+        exit 0
+        ;;
+esac
+if [ ! -f "$state/online" ]; then
+    printf 'phone-prepare: no adb device is attached and ready\n' >&2
+    printf 'adb devices -l reported:\n  (none)\n' >&2
+    exit 3
+fi
+if [ -n "${FAKE_PREPARE_CODE:-}" ] && [ "$FAKE_PREPARE_CODE" != 0 ]; then
+    printf 'phone-prepare: fake refusal %s\n' "$FAKE_PREPARE_CODE" >&2
+    exit "$FAKE_PREPARE_CODE"
+fi
+serial=127.0.0.1:5555
+case " $* " in
+    *" --serial "*)
+        serial=$(printf '%s' "$*" | sed 's/.*--serial \([^ ]*\).*/\1/')
+        ;;
+esac
+printf '{"serial":"%s","transport":"tcp","screen":"on","keyguard":"dismissed","stay_on":"usb","pin_source":"file"}\n' "$serial"
+FAKE_PREPARE
+chmod +x "$BIN/phone-prepare"
+
 cat > "$BIN/adb-connect" <<'FAKE_CONNECT'
 #!/bin/sh
 set -u
@@ -368,6 +398,7 @@ reset() {
     : > "$STATE/calls.log"
     : > "$STATE/capture.log"
     : > "$STATE/connect.log"
+    : > "$STATE/prepare.log"
     printf 'auto-connect\n' > "$STATE/mode"
     printf 'Home\n' > "$STATE/ssid"
     printf 'running\n' > "$STATE/service"
@@ -456,6 +487,11 @@ if [ -s "$STATE/calls.log" ]; then
 else
     check "list did not call adb" 1
 fi
+if [ -s "$STATE/prepare.log" ]; then
+    check "list did not call phone-prepare" 0
+else
+    check "list did not call phone-prepare" 1
+fi
 
 # 2. No device is exit 3, not a pass, and no snapshot is written.
 reset
@@ -474,6 +510,40 @@ reset
 run_case "no adb is blocked" 3 ADB=adb-does-not-exist -- --only pass
 saw "no adb names the command" "adb-does-not-exist"
 
+# 3b. A missing phone-prepare is blocked too, and names the toolkit.
+reset
+no_toolkit=$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -v -F -x -- "$BIN" | tr '\n' ':')
+run_case "no phone-prepare is blocked" 3 PATH="$no_toolkit" ADB="$BIN/adb" -- --only pass
+saw "no phone-prepare names the toolkit" "phone-prepare is not on PATH"
+saw "no phone-prepare names nothing ran" "no suite ran"
+
+# 3c. A refused preflight stops the run with the toolkit's exit code.
+reset
+run_case "a refused preflight stops the run" 1 FAKE_PREPARE_CODE=1 -- --only pass
+saw "the preflight refusal is printed" "phone-prepare: fake refusal 1"
+saw "the refusal says no suite ran" "phone-prepare exited 1; no suite ran"
+if grep -q '^timing:' "$OUT"; then
+    check "a refused preflight runs no suite" 0
+else
+    check "a refused preflight runs no suite" 1
+fi
+
+# 3d. The preflight is one call with --json --stay-on, before any suite.
+reset
+run_case "the preflight runs before the suites" 0 -- --only pass
+if grep -qE -- '--json --stay-on' "$STATE/prepare.log"; then
+    check "phone-prepare was called with --json --stay-on" 1
+else
+    check "phone-prepare was called with --json --stay-on" 0
+    sed 's/^/     | /' "$STATE/prepare.log"
+fi
+if grep -qE -- '^--restore --json' "$STATE/prepare.log"; then
+    check "stay-on was restored after the run" 1
+else
+    check "stay-on was restored after the run" 0
+    sed 's/^/     | /' "$STATE/prepare.log"
+fi
+
 # 4. The default tier passes with only adb and the fake suites.
 reset
 run_case "default tier passes" 0 -- --only pass
@@ -485,7 +555,7 @@ if grep -qE '^timing: tests/device/pass\.sh#main [0-9]+ms passed$' "$OUT"; then
 else
     check "the timing line is passed" 0
 fi
-if grep -q '^shell input tap 405 2150$' "$STATE/calls.log"; then
+if grep -q '^-s 127\.0\.0\.1:5555 shell input tap 405 2150$' "$STATE/calls.log"; then
     check "a tap used derived coordinates" 1
 else
     check "a tap used derived coordinates" 0
@@ -565,6 +635,11 @@ if [ -d "$DEVSTATE" ]; then
     check "a failed run restored and removed its snapshot" 0
 else
     check "a failed run restored and removed its snapshot" 1
+fi
+if grep -qE -- '^--restore --json' "$STATE/prepare.log"; then
+    check "a failed run restored stay-on" 1
+else
+    check "a failed run restored stay-on" 0
 fi
 
 # 10. A suite that skips as a whole is 3, never 0, and its timing line is not

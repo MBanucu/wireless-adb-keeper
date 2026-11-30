@@ -55,34 +55,30 @@ if [ "${DEVICE_ALLOW_REBOOT:-0}" != 1 ]; then
     exit 0
 fi
 
-wait_after_reboot() {
-    local deadline=$(( $(date +%s) + 180 ))
-    while [ "$(date +%s)" -lt "$deadline" ]; do
-        case ${PHONE_SERIAL:-} in
-            *:*)
-                if [ "$(dev_adb get-state 2>/dev/null || true)" != device ]; then
-                    "$ADB" connect "$PHONE_SERIAL" >/dev/null 2>&1 || true
-                fi
-                ;;
-            *)
-                if ! dev_adb shell true >/dev/null 2>&1; then
-                    "$ADB" reconnect >/dev/null 2>&1 || true
-                fi
-                ;;
-        esac
-        if [ "$(dev_adb get-state 2>/dev/null || true)" = device ] \
-            && [ "$(dev_adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
-            return 0
-        fi
-        sleep 3
-    done
-    return 1
-}
-
 starts_before=$(last_start)
-dev_adb reboot
-assert_eq "the device came back after reboot" 1 \
-    "$(wait_after_reboot && echo 1 || echo 0)"
+# phone-tools owns the reboot: --yes because a suite has no TTY, --unlock
+# because the app's data and the journal are still unreadable behind the
+# keyguard. It reconnects a dropped TCP transport itself and waits for both
+# sys.boot_completed and a responsive package manager.
+reboot_out=
+reboot_code=0
+if ! command -v phone-reboot >/dev/null 2>&1; then
+    blocked "reboot recovery (#39)" "phone-reboot is not on PATH; install phone-tools"
+fi
+reboot_args=(--yes --unlock --json --adb "$ADB")
+if [ -n "${PHONE_SERIAL:-}" ]; then
+    reboot_args+=(--serial "$PHONE_SERIAL")
+fi
+reboot_out=$(phone-reboot "${reboot_args[@]}" 2>&1) || reboot_code=$?
+if [ -n "${DEVICE_ARTIFACTS:-}" ]; then
+    mkdir -p "$DEVICE_ARTIFACTS" 2>/dev/null &&
+        printf '%s\n' "$reboot_out" > "$DEVICE_ARTIFACTS/reboot.json" || true
+fi
+if [ "$reboot_code" -ne 0 ]; then
+    _assert_fail "phone-reboot brought the phone back" \
+        "phone-reboot exit 0" "$reboot_out (exit $reboot_code)"
+fi
+ok_line "phone-reboot brought the phone back and unlocked it"
 
 running=0
 listening=0

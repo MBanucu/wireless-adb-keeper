@@ -222,8 +222,11 @@ app's `android.jar`, so neither needs a hand-written `javac` line:
 On a phone with the debuggable Gradle build installed, `bash tests/device.sh`
 runs the on-device suites over `scripts/keeper.sh` with a state snapshot and restore;
 `--record` adds an optional `adb-harness` video and `--list` needs no device.
-The device run itself is not part of CI; its device-free contracts (flags,
-recording, artifacts, restore) are checked by `probeDeviceTooling`. See
+The run starts with `phone-prepare --json --stay-on` from the sibling
+`phone-tools` (`pip install phone-tools`) and restores stay-on on the way out;
+the opt-in reboot uses `phone-reboot --yes --unlock`. The device run itself is
+not part of CI; its device-free contracts (flags, recording, artifacts,
+restore, the preflight) are checked by `probeDeviceTooling`. See
 [`tests/README.md`](../tests/README.md#the-device-suite).
 
 `probe` runs only what can run without a phone; `test` and `check` depend on it.
