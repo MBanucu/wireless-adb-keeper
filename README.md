@@ -105,3 +105,15 @@ The README stays a front page. Everything else is one click away:
 | [Reboot verdict](docs/reboot-verdict.md) | [recording a pre-reboot state and proving what survived](docs/reboot-verdict.md) |
 | [Pre-unlock connect](docs/preunlock-connect.md) | [attaching a host to adbd while the phone is still locked](docs/preunlock-connect.md) |
 | [Termux build](docs/termux-build.md) | [the on-device Gradle build in depth](docs/termux-build.md) |
+
+## Licence
+
+GPL-3.0-or-later. The full text is in [LICENSE](LICENSE); the SPDX identifier
+is `GPL-3.0-or-later`. Copyright (C) 2026 Michael Banucu.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
