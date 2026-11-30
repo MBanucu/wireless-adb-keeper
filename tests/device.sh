@@ -3,11 +3,11 @@
 # trap. This is deliberately not part of CI: it needs an installed debug build
 # and a phone with wireless debugging already working.
 #
-#   bash tests/device.sh                 # everything except slow suites
+#   bash tests/device.sh                 # every suite, recorded with screenstream
 #   bash tests/device.sh --only diag     # one suite, or --only diag,status
 #   bash tests/device.sh --list          # the suite names, no device needed
 #   bash tests/device.sh --quiet         # failures and the summary only
-#   bash tests/device.sh --record        # optional adb-harness video and events
+#   bash tests/device.sh --no-record     # tier 1 only: no screenstream session
 #   bash tests/device.sh --connect       # opt in to setup auto-reconnect
 #   bash tests/device.sh --restore       # put back a dead run's state
 #   bash tests/device.sh --slow          # include the ring-buffer flap
@@ -17,8 +17,12 @@
 #
 # The default tier needs adb, bash, coreutils and the sibling phone-tools
 # (`pip install phone-tools`): its `phone-prepare` is the one preflight that
-# selects, wakes, sets stay-on and unlocks the phone. `--record` uses the
-# adb-harness `capture` command when it is on PATH and never for a pass.
+# selects, wakes, sets stay-on and unlocks the phone. It also records every run
+# through screenstream (`pip install screenstream-client` plus the pinned APK at
+# $SCREENSTREAM_APK, default tests/out/screenstream-0.5.1.apk): one MP4, the UI
+# events, actions.jsonl and run.json. --no-record is the only opt-out. A
+# recorder that cannot start falls back to tier 1 (uiautomator dumps), prints
+# why, and the report names the tier that ran.
 #
 # shellcheck disable=SC2329
 # Exit codes: 0 all selected checks passed; 1 a suite or the restore failed;
@@ -39,7 +43,9 @@ only=
 only_set=0
 slow=0
 allow_reboot=0
-record=0
+record=1
+tier=1
+tier_note=
 quiet=0
 connect=0
 restore_only=0
@@ -50,8 +56,22 @@ list_only=0
 # taking a new one. Artifacts are per-run and never removed by the runner.
 DEVICE_STATE=${DEVICE_STATE:-${DEVICE_STATE_DIR:-$root/tests/out/device-state}}
 DEVICE_ARTIFACTS=${DEVICE_ARTIFACTS:-}
-CAPTURE=${CAPTURE:-capture}
-DEVICE_CAPTURE_DIR=${DEVICE_CAPTURE_DIR:-}
+SCREENSTREAM_APK=${SCREENSTREAM_APK:-$root/tests/out/screenstream-0.5.1.apk}
+SCREENSTREAM_VERSION=${SCREENSTREAM_VERSION:-0.5.1}
+SCREENSTREAM_SHA256=${SCREENSTREAM_SHA256:-93839572e162f6081d6440333793b26576bb2f513bf45bc338583fd4c3efddba}
+DEVICE_SCREENSTREAM_CMD=${DEVICE_SCREENSTREAM_CMD:-$suite_dir/screenstream_session.py}
+DEVICE_SCREENSTREAM_TIMEOUT=${DEVICE_SCREENSTREAM_TIMEOUT:-30}
+DEVICE_STREAM_START_TIMEOUT=${DEVICE_STREAM_START_TIMEOUT:-180}
+DEVICE_STREAM_REQUEST_TIMEOUT=${DEVICE_STREAM_REQUEST_TIMEOUT:-60}
+DEVICE_STREAM_DIR=${DEVICE_STREAM_DIR:-}
+DEVICE_STREAM_REQ_FIFO=
+DEVICE_STREAM_REP_FIFO=
+DEVICE_STREAM_REQ_FD=
+DEVICE_STREAM_REP_FD=
+DEVICE_STREAM_ACTIVE=0
+DEVICE_STREAM_CLOSE_TIMEOUT=${DEVICE_STREAM_CLOSE_TIMEOUT:-30}
+STREAM_PID=
+STREAM_REPLY=
 
 usage() {
     cat <<'USAGE'
@@ -59,11 +79,12 @@ Run the on-phone suites over scripts/keeper.sh, with a state snapshot and a rest
 trap. This needs an installed debug build and a phone with wireless debugging
 already working; it is deliberately not part of CI.
 
-  bash tests/device.sh                 # everything except slow suites
+  bash tests/device.sh                 # everything except slow suites, recorded
   bash tests/device.sh --only diag     # one suite, or --only diag,status
   bash tests/device.sh --list          # the suite names, no device needed
   bash tests/device.sh --quiet         # failures and the summary only
-  bash tests/device.sh --record        # optional adb-harness video and events
+  bash tests/device.sh --no-record     # tier 1 only: no screenstream session
+  bash tests/device.sh --record        # explicit alias for the default
   bash tests/device.sh --connect       # opt in to setup auto-reconnect
   bash tests/device.sh --restore       # put back a dead run's state
   bash tests/device.sh --slow          # include the ring-buffer flap
@@ -74,6 +95,11 @@ already working; it is deliberately not part of CI.
 Before any suite it calls phone-prepare --json --stay-on (phone-tools) once; a
 non-zero exit stops the run with that code, and phone-prepare --restore puts
 stay-on back on the way out. The PIN never appears here.
+
+The default records the whole run with screenstream. Install the client
+(`pip install screenstream-client`) and put the 0.5.1 APK at
+$SCREENSTREAM_APK (or set SCREENSTREAM_APK). --no-record is the only opt-out;
+when the recorder cannot start the run falls back to tier 1 and says why.
 
 Exit codes: 0 all selected checks passed; 1 a suite or the restore failed;
 2 usage or an unknown --only name; 3 blocked (no adb, no device, missing
@@ -262,14 +288,14 @@ DEVICE_ARTIFACTS=${DEVICE_ARTIFACTS:-$root/tests/out/device/$run_id}
 export DEVICE_ARTIFACTS
 DEVICE_RECONNECT_LOG=${DEVICE_RECONNECT_LOG:-$DEVICE_ARTIFACTS/reconnect.log}
 export DEVICE_RECONNECT_LOG
-DEVICE_CAPTURE_DIR=${DEVICE_CAPTURE_DIR:-$DEVICE_ARTIFACTS/capture}
-export DEVICE_CAPTURE_DIR
+# The screenstream run is one directory under the runner's artifacts: run.json,
+# screen.mp4, screen.frames.csv, the UI recording and the failure frames.
+DEVICE_STREAM_DIR=${DEVICE_STREAM_DIR:-$DEVICE_ARTIFACTS/screenstream}
+export DEVICE_STREAM_DIR
 mkdir -p "$DEVICE_ARTIFACTS" || exit 3
 
 suite_pid=
-FAILED_SUITES=
 STATE_OWNED=0
-RECORDING=0
 PREPARED=0
 
 # The shared toolkit is the one preflight: it selects the transport, wakes the
@@ -338,72 +364,184 @@ interrupted() {
     exit "$code"
 }
 
-# One video for the run and an event beside every suite. `capture` is optional:
-# a missing harness prints one reason and the checks run unchanged.
-record_start() {
-    local version
-    [ "$record" = 1 ] || return 0
-    if ! command -v "$CAPTURE" >/dev/null 2>&1; then
-        printf 'recording skipped: adb-harness not found\n'
-        record=0
+# Close the transport and reap the session. Closing the request side first gives
+# a session still reading it EOF, so it runs its own restore path; the reply side
+# stays open until the session has had time to finish and write its last line.
+# A watchdog makes the wait bounded because a session stuck in adb must not hold
+# the runner.
+_screenstream_close() {
+    local req_fd=${DEVICE_STREAM_REQ_FD:-} rep_fd=${DEVICE_STREAM_REP_FD:-}
+    local watchdog
+    DEVICE_STREAM_ACTIVE=0
+    if [ -n "$req_fd" ]; then
+        eval "exec $req_fd>&-" 2>/dev/null || true
+    fi
+    if [ -n "${STREAM_PID:-}" ]; then
+        ( sleep "$DEVICE_STREAM_CLOSE_TIMEOUT"
+          kill -TERM "$STREAM_PID" 2>/dev/null || true ) &
+        watchdog=$!
+        wait "$STREAM_PID" 2>/dev/null || true
+        kill "$watchdog" 2>/dev/null || true
+        wait "$watchdog" 2>/dev/null || true
+    fi
+    if [ -n "$rep_fd" ]; then
+        eval "exec $rep_fd>&-" 2>/dev/null || true
+    fi
+    if [ -n "${DEVICE_STREAM_REQ_FIFO:-}" ]; then
+        rm -f "$DEVICE_STREAM_REQ_FIFO" "$DEVICE_STREAM_REP_FIFO" 2>/dev/null || true
+    fi
+    DEVICE_STREAM_REQ_FD=
+    DEVICE_STREAM_REP_FD=
+    DEVICE_STREAM_REQ_FIFO=
+    DEVICE_STREAM_REP_FIFO=
+    STREAM_PID=
+}
+
+# The default tier: one screenstream run for the whole suite pass. The helper
+# installs the pinned APK, starts the MP4 and opens the UI recorder; every suite
+# then marks itself and uses ui_sequence. A recorder that is not installed, has
+# no APK, or cannot start is a printed reason and tier 1, never a silent skip.
+screenstream_start() {
+    local line status detail
+    if [ "$record" != 1 ]; then
+        printf 'recording: off (--no-record); tier 1 (uiautomator)\n'
+        tier=1
+        tier_note=' (--no-record)'
         return 0
     fi
-    version=$("$CAPTURE" --version 2>/dev/null | head -n 1 || true)
-    printf 'recording: %s%s\n' "$CAPTURE" "${version:+ ($version)}"
-    local -a target=()
-    [ -n "$serial" ] && target=(--serial "$serial")
-    if "$CAPTURE" start --dir "$DEVICE_CAPTURE_DIR" "${target[@]}" \
-            >> "$DEVICE_ARTIFACTS/capture.log" 2>&1; then
-        RECORDING=1
+    if ! command -v "$DEVICE_SCREENSTREAM_CMD" >/dev/null 2>&1; then
+        printf 'recording: screenstream unavailable: %s is not executable; tier 1 (uiautomator)\n' \
+            "$DEVICE_SCREENSTREAM_CMD"
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    fi
+    if [ ! -f "$SCREENSTREAM_APK" ]; then
+        printf 'recording: screenstream unavailable: no APK at %s; tier 1 (uiautomator)\n' \
+            "$SCREENSTREAM_APK"
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    fi
+    mkdir -p "$DEVICE_STREAM_DIR" || {
+        printf 'recording: screenstream unavailable: cannot create %s; tier 1 (uiautomator)\n' \
+            "$DEVICE_STREAM_DIR"
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    }
+    local ipc=$DEVICE_STREAM_DIR/ipc
+    mkdir -p "$ipc" || {
+        printf 'recording: screenstream unavailable: cannot create %s; tier 1 (uiautomator)\n' \
+            "$ipc"
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    }
+    DEVICE_STREAM_REQ_FIFO=$ipc/requests
+    DEVICE_STREAM_REP_FIFO=$ipc/replies
+    rm -f "$DEVICE_STREAM_REQ_FIFO" "$DEVICE_STREAM_REP_FIFO" 2>/dev/null || true
+    if ! mkfifo "$DEVICE_STREAM_REQ_FIFO" "$DEVICE_STREAM_REP_FIFO" 2>/dev/null; then
+        printf 'recording: screenstream unavailable: cannot create the FIFOs in %s; tier 1 (uiautomator)\n' \
+            "$ipc"
+        _screenstream_close
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    fi
+    # O_RDWR keeps the FIFOs from blocking at open and keeps a write end in this
+    # shell, so a dead session never turns a suite's write into SIGPIPE. The
+    # session opens the request side read-only and the reply side write-only, so
+    # closing our request descriptor is still an EOF for it.
+    if ! exec {DEVICE_STREAM_REQ_FD}<>"$DEVICE_STREAM_REQ_FIFO" 2>/dev/null \
+        || ! exec {DEVICE_STREAM_REP_FD}<>"$DEVICE_STREAM_REP_FIFO" 2>/dev/null; then
+        printf 'recording: screenstream unavailable: cannot open the FIFOs in %s; tier 1 (uiautomator)\n' \
+            "$ipc"
+        _screenstream_close
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    fi
+    export DEVICE_STREAM_REQ_FD DEVICE_STREAM_REP_FD
+    local -a args=(--out "$DEVICE_STREAM_DIR"
+        --requests "$DEVICE_STREAM_REQ_FIFO" --replies "$DEVICE_STREAM_REP_FIFO"
+        --adb "$adb"
+        --version "$SCREENSTREAM_VERSION" --sha256 "$SCREENSTREAM_SHA256"
+        --apk "$SCREENSTREAM_APK" --timeout "$DEVICE_SCREENSTREAM_TIMEOUT")
+    [ -n "$serial" ] && args+=(--serial "$serial")
+    # The session gets the paths, not the shell's descriptors. Close the copies
+    # it inherited so closing the request FD in the parent is a real EOF.
+    (
+        eval "exec ${DEVICE_STREAM_REQ_FD}>&- ${DEVICE_STREAM_REP_FD}>&-" \
+            2>/dev/null || true
+        exec "$DEVICE_SCREENSTREAM_CMD" "${args[@]}"
+    ) &
+    STREAM_PID=$!
+    export STREAM_PID
+    if ! IFS= read -r -t "$DEVICE_STREAM_START_TIMEOUT" \
+            -u "$DEVICE_STREAM_REP_FD" line; then
+        printf 'recording: screenstream unavailable: no start reply; tier 1 (uiautomator)\n'
+        _screenstream_close
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    fi
+    status=${line%% *}
+    detail=
+    case $line in
+        *' '*) detail=${line#* } ;;
+    esac
+    if [ "$status" != OK ]; then
+        printf 'recording: screenstream unavailable: %s; tier 1 (uiautomator)\n' \
+            "${detail:-no reason}"
+        _screenstream_close
+        tier=1
+        tier_note=' (screenstream unavailable)'
+        return 0
+    fi
+    DEVICE_STREAM_ACTIVE=1
+    tier=recorded
+    tier_note=
+    printf 'recording: screenstream %s\n' "$detail"
+    printf 'tier: recorded (screenstream; MP4, UI events and run.json in %s)\n' \
+        "$DEVICE_STREAM_DIR"
+    ui_mark "run:start"
+}
+
+# Finalise the MP4 and pull it with the UI files. Failure frames are extracted
+# by the session after the MP4 is local; the runner only names the checks that
+# failed. The checks' verdict is already decided, so a stop problem is a note.
+screenstream_stop() {
+    local detail
+    if ! stream_is_active; then
+        if [ -n "${STREAM_PID:-}" ] && [ "$tier" = recorded ]; then
+            printf 'recording: screenstream session was lost; the report names tier 1\n'
+            tier=1
+            tier_note=' (screenstream session lost)'
+        fi
+        _screenstream_close
+        return 0
+    fi
+    if stream_request STOP; then
+        detail=$STREAM_REPLY
+        case " $detail " in
+            *" restored=true "*) ;;
+            *) printf 'recording: the screenstream restore did not report success: %s\n' \
+                "$detail" ;;
+        esac
     else
-        printf 'recording skipped: capture start failed'
-        if [ -s "$DEVICE_ARTIFACTS/capture.log" ]; then
-            printf ': %s' "$(tail -n 1 "$DEVICE_ARTIFACTS/capture.log")"
-        fi
-        printf '\n'
-        record=0
+        printf 'recording: screenstream did not stop cleanly (the checks are unaffected): %s\n' \
+            "${STREAM_REPLY:-no reply}"
     fi
-}
-
-record_event() {
-    [ "$RECORDING" = 1 ] || return 0
-    local -a target=()
-    [ -n "$serial" ] && target=(--serial "$serial")
-    "$CAPTURE" event "$1" --dir "$DEVICE_CAPTURE_DIR" "${target[@]}" \
-        >> "$DEVICE_ARTIFACTS/capture.log" 2>&1 || true
-}
-
-record_stop() {
-    [ "$RECORDING" = 1 ] || return 0
-    RECORDING=0
-    local -a target=()
-    local name
-    [ -n "$serial" ] && target=(--serial "$serial")
-    if ! "$CAPTURE" stop --dir "$DEVICE_CAPTURE_DIR" "${target[@]}" \
-            >> "$DEVICE_ARTIFACTS/capture.log" 2>&1; then
-        printf 'recording: capture stop failed (the checks are unaffected)\n'
-        return 0
-    fi
-    if [ -z "$FAILED_SUITES" ]; then
-        printf 'recording: %s\n' "$DEVICE_CAPTURE_DIR"
-        return 0
-    fi
-    mkdir -p "$DEVICE_ARTIFACTS/frames" || return 0
-    for name in $FAILED_SUITES; do
-        if ! "$CAPTURE" frames --event "check:$name:failed" \
-                --out "$DEVICE_ARTIFACTS/frames" --dir "$DEVICE_CAPTURE_DIR" \
-                "${target[@]}" >> "$DEVICE_ARTIFACTS/capture.log" 2>&1; then
-            printf 'recording: no frame for check:%s:failed\n' "$name"
-        fi
-    done
-    printf 'recording: frames of the failures in %s\n' "$DEVICE_ARTIFACTS/frames"
+    _screenstream_close
+    printf 'recording: %s\n' "$DEVICE_STREAM_DIR"
 }
 
 cleanup() {
     local code=$?
     trap - EXIT INT TERM
     stop_suite
-    record_stop
+    screenstream_stop
     if [ "$STATE_OWNED" = 1 ] && [ -f "$DEVICE_STATE/ready" ]; then
         if state_restore; then
             rm -rf "$DEVICE_STATE"
@@ -502,7 +640,7 @@ if [ "$DEVICE_SETUP_RECONNECT_MS" -gt 0 ]; then
         "$DEVICE_SETUP_RECONNECT_MS" "$DEVICE_RECONNECT_ATTEMPTS"
 fi
 
-record_start
+screenstream_start
 
 suite_is_slow() {
     grep -q '^# device-slow: 1$' "$1"
@@ -538,7 +676,7 @@ for suite in "${suites[@]}"; do
     fi
 
     export DEVICE_SUITE_NAME=$name
-    record_event "check:$name:start"
+    ui_mark "suite:$name:start"
     start=$(now_ms)
     ( set -Eeuo pipefail
       trap 'device_suite_abort "$name" "$LINENO" "$?"' ERR
@@ -554,20 +692,19 @@ for suite in "${suites[@]}"; do
     case $rc in
         0)
             passed=$((passed + 1))
-            record_event "check:$name:end"
+            ui_mark "suite:$name:end"
             [ "$quiet" = 1 ] || printf 'PASS %s\n' "$name"
             timing "$name" "$elapsed" passed
             ;;
         3)
             skips=$((skips + 1))
-            record_event "check:$name:blocked"
+            ui_mark "suite:$name:blocked"
             [ "$quiet" = 1 ] || printf 'SKIP %s\n' "$name"
             timing "$name" "$elapsed" failed
             ;;
         *)
             failures=$((failures + 1))
-            FAILED_SUITES="$FAILED_SUITES $name"
-            record_event "check:$name:failed"
+            ui_mark "suite:$name:failed"
             printf 'FAIL %s (exit %s)\n' "$name" "$rc"
             artifact_failure "$name"
             timing "$name" "$elapsed" failed
@@ -575,9 +712,10 @@ for suite in "${suites[@]}"; do
     esac
 done
 
-record_stop
+screenstream_stop
 
 printf '\n'
+printf 'report: tier=%s%s\n' "$tier" "$tier_note"
 if [ "$ran" -eq 0 ]; then
     echo "no suite ran (slow suites need --slow)" >&2
     exit 3
