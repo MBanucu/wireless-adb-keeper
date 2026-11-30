@@ -107,7 +107,7 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   keeps only this app's policy (when to ask, the
   `WRITE_SECURE_SETTINGS` service enablement and the reply wording). The
   dependency-free bootstrap has no AAR, so it has no in-app autostart.
-- The pinned `autostart-allow.sh` from that library's **v0.2.0** release —
+- The pinned `autostart-allow.sh` from that library's **v0.3.0** release —
   drives DokeOS's autostart list over adb, because no grant reaches it.
   `--check "Wireless ADB Keeper"` reports without toggling. It is no longer in
   `scripts/`; [`install.md`](install.md#the-dokeos-autostart-row) has the

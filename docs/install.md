@@ -56,7 +56,7 @@ the service through `WRITE_SECURE_SETTINGS`, and the `oem.autostart` boot
 evidence.
 
 If the service cannot be enabled, the install falls back to the adb CLI pinned
-to the `blackview-autostart` **v0.2.0** release. The local
+to the `blackview-autostart` **v0.3.0** release. The local
 `scripts/autostart-allow.sh` is gone; `install.sh` downloads
 `autostart-allow.sh` from the release, checks it against the published
 `autostart-allow.sh.sha256`, and runs it. The upstream source is
@@ -66,15 +66,17 @@ repository pins. To keep a copy yourself:
 ```bash
 mkdir -p ~/blackview-autostart
 curl -fsSL -o ~/blackview-autostart/autostart-allow.sh \
-    https://github.com/MBanucu/blackview-autostart/releases/download/v0.2.0/autostart-allow.sh
-echo "e314803c75af56be1566528c2e4e709717b52dff03b9a6a347031d6a9055c391  $HOME/blackview-autostart/autostart-allow.sh" \
+    https://github.com/MBanucu/blackview-autostart/releases/download/v0.3.0/autostart-allow.sh
+echo "34c54f427de84adae15f0765ed01e5246f2d565187156de183f505b4b78f6254  $HOME/blackview-autostart/autostart-allow.sh" \
     | sha256sum -c -
 chmod +x ~/blackview-autostart/autostart-allow.sh
 ```
 
-The CLI keeps the old `--check`, `--off` and `--list` semantics; v0.2.0 adds
-`--on` as an explicit alias for the default allow mode. `AUTOSTART_CLI` points
-`install.sh` at that copy instead of downloading another one.
+v0.3.0 adds `--toggle`: `install.sh` uses it, because a reinstall leaves the
+row reading on while DokeOS has stopped honouring it, and only an off-and-back-on
+pass re-registers it. `--on` stays the idempotent allow mode, and `--check`,
+`--off` and `--list` are unchanged. `AUTOSTART_CLI` points `install.sh` at a
+local copy instead of downloading another one.
 
 The dependency-free bootstrap APK (`./build.sh`, `wifidebug.apk`) has no AAR and
 therefore no in-app autostart. `content call --method autostart` answers with an
