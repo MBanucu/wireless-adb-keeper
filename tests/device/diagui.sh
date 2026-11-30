@@ -24,8 +24,10 @@ read_journal() {
 journal_text=$(read_journal)
 journal_lines=$(printf '%s\n' "$journal_text" | grep -c . || true)
 if [ "$journal_lines" -lt 200 ]; then
-    skip "long journal" "the 200-event fixture is missing (${journal_lines} lines); run --slow (or --slow --only cap,diagui) so cap.sh runs first"
-    exit 0
+    # The runner reads a suite that did nothing as blocked (exit 3); exit 0
+    # here would turn a missing fixture into a pass, which the header promises
+    # it never does.
+    blocked "long journal" "the 200-event fixture is missing (${journal_lines} lines); run --slow (or --slow --only cap,diagui) so cap.sh runs first"
 fi
 
 # --------------------------------------------------------------- tree helpers
