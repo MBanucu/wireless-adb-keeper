@@ -26,7 +26,7 @@
 # phone that is already unlocked. The canonical Gradle APK does so with the
 # accessibility service from io.github.mbanucu:blackview-autostart 0.2.0 (one
 # settings write, then `content call --method autostart`, well under a second),
-# and falls back to the pinned autostart-allow.sh from that release, which walks
+# and falls back to the pinned autostart-allow.sh from the v0.3.0 release, which walks
 # the same screen with uiautomator at about two seconds per dump. The
 # dependency-free bootstrap APK has no AAR, so it goes straight to the CLI; the
 # control call says so explicitly rather than failing silently.
@@ -40,9 +40,9 @@ PKG=io.github.mbanucu.wirelessadbkeeper
 LABEL="Wireless ADB Keeper"
 MANAGER=com.blackview.systemmanager
 AUTOSTART_SERVICE="$PKG/io.github.mbanucu.blackviewautostart.AutostartService"
-AUTOSTART_CLI_VERSION=v0.2.0
+AUTOSTART_CLI_VERSION=v0.3.0
 AUTOSTART_CLI_URL="https://github.com/MBanucu/blackview-autostart/releases/download/$AUTOSTART_CLI_VERSION/autostart-allow.sh"
-AUTOSTART_CLI_SHA256=e314803c75af56be1566528c2e4e709717b52dff03b9a6a347031d6a9055c391
+AUTOSTART_CLI_SHA256=34c54f427de84adae15f0765ed01e5246f2d565187156de183f505b4b78f6254
 
 usage() {
     cat <<'USAGE'
@@ -130,7 +130,7 @@ has_in_app_autostart() {
 }
 
 # The local CLI was deleted in #113. The fallback is the script attached to the
-# blackview-autostart v0.2.0 release, checked against the published SHA-256
+# blackview-autostart v0.3.0 release, checked against the published SHA-256
 # (autostart-allow.sh.sha256 next to the script).
 fetch_pinned_autostart_cli() {
     local dest=$1 got
@@ -155,7 +155,9 @@ fetch_pinned_autostart_cli() {
 }
 
 # AUTOSTART_CLI names a previously downloaded copy; otherwise fetch the pinned
-# release into a temp file. The same --check/--off/--list flags as before.
+# release into a temp file. --toggle re-registers the row: after a reinstall
+# DokeOS keeps it on but stops honouring it, so the install must take it off and
+# back on. --on would no-op on that row.
 run_pinned_autostart_cli() {
     local cli=${AUTOSTART_CLI:-}
     local temporary=""
@@ -171,7 +173,7 @@ run_pinned_autostart_cli() {
             return 1
         fi
     fi
-    "$cli" --serial "$SERIAL" "$LABEL"
+    "$cli" --serial "$SERIAL" --toggle "$LABEL"
     local status=$?
     [ -z "$temporary" ] || rm -f "$temporary"
     return "$status"

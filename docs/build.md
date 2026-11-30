@@ -328,7 +328,7 @@ signature change fails javac, while the bootstrap APK answers
 `error=autostart is not built into this APK ...` instead of crashing.
 
 The adb CLI is not vendored. `scripts/install.sh --autostart` downloads the
-`autostart-allow.sh` attached to the **v0.2.0** release and verifies its
+`autostart-allow.sh` attached to the **v0.3.0** release and verifies its
 SHA-256; [Install](install.md#the-dokeos-autostart-row) has the standalone
 commands.
 

@@ -22,7 +22,7 @@ Termux 0.1.0 pin and the bootstrap wiring.
 | pair this phone's adb over loopback, first time | `scripts/pair-local.sh` | — | — | yes |
 | pin adbd to port 5555 | `scripts/pin-adb-port.sh` | yes | yes | yes |
 | switch the Wi-Fi radio on through adb | `scripts/wifi-on.sh` | yes | yes | yes |
-| allow the app in DokeOS's autostart list | pinned `autostart-allow.sh` from `blackview-autostart` v0.2.0 ([Install](../docs/install.md#the-dokeos-autostart-row)) | yes | yes | yes |
+| allow the app in DokeOS's autostart list | pinned `autostart-allow.sh` from `blackview-autostart` v0.3.0 ([Install](../docs/install.md#the-dokeos-autostart-row)) | yes | yes | yes |
 | reconnect once without a loop | `scripts/reconnect.sh` | yes | yes | yes |
 | wait, bounded, for adbd and connect | `scripts/wait_adb.sh` | yes | yes | yes |
 | report what is reachable before the first unlock | `scripts/prelock-eval.sh` | yes | yes | yes |
@@ -37,7 +37,7 @@ Termux 0.1.0 pin and the bootstrap wiring.
 reason.
 
 There is no local `autostart-allow.sh` (#113). The CLI is the one attached to
-the `blackview-autostart` **v0.2.0** release, and it is not vendored:
+the `blackview-autostart` **v0.3.0** release, and it is not vendored:
 `scripts/install.sh --autostart` fetches it and verifies its SHA-256, and the
 [Install](../docs/install.md#the-dokeos-autostart-row) page has the standalone
 download. The app-side screen walk is the `blackview-autostart` AAR in the
