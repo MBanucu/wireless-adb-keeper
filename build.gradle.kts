@@ -786,6 +786,12 @@ val probeDeviceTooling = tasks.register<Exec>("probeDeviceTooling") {
     commandLine("bash", layout.projectDirectory.file("tools/device-tooling-test.sh").asFile.absolutePath)
 }
 
+val probeEmulatorTooling = tasks.register<Exec>("probeEmulatorTooling") {
+    group = "verification"
+    description = "Checks tests/emulator.sh fail-closed paths with a fake adb and runner; needs no AVD."
+    commandLine("bash", layout.projectDirectory.file("tools/emulator-tooling-test.sh").asFile.absolutePath)
+}
+
 val probeRebootVerdict = tasks.register<Exec>("probeRebootVerdict") {
     group = "verification"
     description = "Checks tools/reboot-verdict.sh with pre/post reboot fixtures; needs no device."
@@ -801,7 +807,7 @@ val probePreunlockConnect = tasks.register<Exec>("probePreunlockConnect") {
 val probeScripts = tasks.register<Exec>("probeScripts") {
     group = "verification"
     description = "Checks the scripts' final RESULT line with a fake adb; needs no device."
-    dependsOn(probePairLocal, probeDeviceTooling, probeRebootVerdict, probePreunlockConnect)
+    dependsOn(probePairLocal, probeDeviceTooling, probeEmulatorTooling, probeRebootVerdict, probePreunlockConnect)
     commandLine("bash", layout.projectDirectory.file("tools/result-contract.sh").asFile.absolutePath)
 }
 
