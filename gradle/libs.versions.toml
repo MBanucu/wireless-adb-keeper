@@ -45,7 +45,7 @@ android-control-surface = "0.4.0"
 # read-only mode. Published on Maven Central (GPL-3.0-or-later, like this app);
 # the exact version and the SHA-256 in gradle/verification-metadata.xml are the
 # pin. Gradle-only: build.sh compiles src/ and uses JournalBridge's fallback.
-android-accessible-terminal = "0.3.1"
+android-accessible-terminal = "0.3.2"
 
 # The Termux RUN_COMMAND intent/result library, also published on Maven Central.
 # Gradle resolves both modules; build.sh runs the same code from the pinned,
