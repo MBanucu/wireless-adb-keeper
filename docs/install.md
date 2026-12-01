@@ -13,8 +13,8 @@ something else. The two are signed with different keys, so installing one over
 the other requires an uninstall first (which also clears the app's saved
 settings).
 
-`scripts/install.sh` does the install and then the four grants, because a reinstall
-silently drops them:
+`scripts/install.sh` does the install and then grants every permission the app
+cannot request itself, because a reinstall silently drops them:
 
 ```bash
 adb install -r build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk
@@ -25,13 +25,12 @@ adb shell pm grant io.github.mbanucu.wirelessadbkeeper android.permission.POST_N
 adb shell pm grant io.github.mbanucu.wirelessadbkeeper com.termux.permission.RUN_COMMAND
 ```
 
-The `RUN_COMMAND` grant is needed for the fixed port and for the **Turn Wi-Fi on**
-button (see [Fixed port 5555](#fixed-port-5555) below), and only works once the installed APK declares it — granting it to an older build is a
-silent no-op. Losing it does not break anything loudly: the app keeps running and
-keeps logging, and only `pin.no_permission` (or the state line
-`closed (grant com.termux.permission.RUN_COMMAND; fix: adb shell pm grant …)`)
-says why the port never comes back — which is exactly the situation in
-which there is no cable to fix it with. Hence the script.
+The `RUN_COMMAND` grant is **optional**: it only enables the Termux
+`wifi-on.sh` fallback for the **Turn Wi-Fi on** button. Pinning 5555 uses the
+app's own paired key and does not need Termux. The grant only works once the
+installed APK declares it — granting it to an older build is a silent no-op.
+Without it the app keeps running; the Wi-Fi button falls through to the Wi-Fi
+panel, and the permission audit marks the helper optional.
 
 ## The DokeOS autostart row
 
@@ -103,37 +102,40 @@ adb shell settings put secure accessibility_enabled 0
 the other enabled services alone only if you edit the list instead of emptying
 it.)
 
-## Termux fallback scripts
+## Optional Wi-Fi helper
 
-The fallback scripts the app may run live in `~/wireless-adb-keeper/`, so copy them
-there and mark them executable. A Gradle install whose app key is paired uses the
-in-app TLS client for pinning and Wi-Fi instead and does not need them:
+The only Termux script the app may run is `wifi-on.sh`, and only for the
+**Turn Wi-Fi on** button when the app's trusted TLS key cannot take the request
+(an unpaired install or the dependency-free APK). It lives at the app's fixed
+runtime path under Termux's home; the app never runs a pin script.
 
 ```bash
 mkdir -p ~/wireless-adb-keeper
-cp scripts/pin-adb-port.sh scripts/wifi-on.sh scripts/discover.sh scripts/scan_ports.py ~/wireless-adb-keeper/
-chmod +x ~/wireless-adb-keeper/*.sh ~/wireless-adb-keeper/*.py
-
-# mDNS discovery is adb-connect from the pinned adb-harness[mdns].
-# A venv beside the runtime scripts is what scripts/discover.sh prefers:
-ADB_HARNESS_VENV=~/wireless-adb-keeper/tools/.venv \
-    bash tools/setup-adb-harness.sh
-# ... or install the pinned extra and let scripts/discover.sh find it on PATH:
-pip install "adb-harness[mdns]==0.5.0"
+cp scripts/wifi-on.sh ~/wireless-adb-keeper/
+chmod +x ~/wireless-adb-keeper/*.sh
 ```
 
-The copy install above puts the **real** files at the app's fixed path
-(`~/wireless-adb-keeper/pin-adb-port.sh`), so it needs no shim. A git checkout
-keeps the real files under `scripts/`; the old root names are deprecated shims
-for one release, which is what keeps the app's fixed path working until it is
-updated.
+The helper needs a working `adb` client and a serial: it tries the pinned
+loopback port first and then any serial adb already holds. It does not need
+`discover.sh` or `scan_ports.py`. Termux 0.109+ sends the script's exit code,
+stdout and stderr back; the result appears under **Wi-Fi script** and in the
+journal as `script.result`. An older Termux simply sends no result.
 
-An existing install at `~/wireless-adb-keeper/` must re-run that command after
-upgrading: `scripts/pin-adb-port.sh` now needs `scripts/discover.sh`, `scripts/scan_ports.py` and
-`adb-connect` (from adb-harness) beside it or on `PATH`.
-Termux 0.109+ sends the script's exit code, stdout and stderr back, so a missing
-helper now shows its own error under **Pin result** and in the journal; older
-Termux still only sees the port stay closed (#37).
+`scripts/pin-adb-port.sh` (with `discover.sh` and `scan_ports.py`) stays in the
+repository for the Android ≤10 path and manual Termux use, where there is no
+pairing flow. No app version sends it. Copy these three files and the pinned
+`adb-harness[mdns]==0.5.0` if you use it by hand:
+
+```bash
+mkdir -p ~/wireless-adb-keeper
+cp scripts/pin-adb-port.sh scripts/discover.sh scripts/scan_ports.py ~/wireless-adb-keeper/
+chmod +x ~/wireless-adb-keeper/*.sh ~/wireless-adb-keeper/*.py
+ADB_HARNESS_VENV=~/wireless-adb-keeper/tools/.venv \
+    bash tools/setup-adb-harness.sh
+```
+
+A git checkout keeps the real files under `scripts/`; the old root names are
+deprecated shims for one release.
 
 Open the app, add the Wi-Fi network on the **Network** page (both modes need it; open
 networks need no password), tap **Save**, then **Connect now** and approve the
@@ -149,8 +151,8 @@ is an adb *service request*: it needs an adb client whose key adbd already accep
 Once the probe sees it listening, the ongoing notification's collapsed text names the
 address, and its expanded text carries `5555 listening · TLS 46015` and the
 `adb connect <address>:5555` line. The pinned word comes from the existing 10 s
-probe, so a five-minute-old script RESULT cannot override it; when the port is
-closed, the expanded text also carries the script's reason.
+probe, not from a stale earlier state; when the port is closed, the expanded
+text also carries the app's pin state.
 
 The second half of the ports line is adbd's own wireless-debugging TLS port, the
 random port that changes every time adbd restarts. The app discovers it in `src/`
@@ -170,23 +172,15 @@ device-protected storage, so `PinnedPort` can open adbd's TLS port and send
 the ephemeral range; a stale advertisement fails the TLS handshake and the next
 candidate is tried.
 
-Termux remains the fallback for an install whose app key is not paired and for
-the dependency-free `build.sh` APK. When `127.0.0.1:5555` stops accepting
-connections, `PinnedPort` sends a `RUN_COMMAND` intent to Termux, which runs
-`scripts/pin-adb-port.sh` and sends `tcpip:5555` with its own paired client.
+The dependency-free `build.sh` APK has no in-app client, so it cannot pin: it
+reports `closed (this build has no in-app pin; install the Gradle APK)` and
+journals `pin.no_transport`. An install whose app key is not paired also cannot
+pin until the pairing screen succeeds; that attempt journals `pin.tls_failed`.
+The pairing flow is in [Build](build.md#pairing).
 
-Fallback requirements:
-
-- Termux from F-Droid/GitHub with `allow-external-apps=true` and a working `adb`.
-- This checkout **at `~/wireless-adb-keeper`** in Termux — that is the path the app
-  calls. (`PinnedPort.SCRIPT` is the one place to change if it lives elsewhere.)
-- `pm grant io.github.mbanucu.wirelessadbkeeper com.termux.permission.RUN_COMMAND`, and an APK whose
-  manifest declares it (1.6+).
-- The `INTERNET` permission. Not for the network as such: without it Android refuses
-  even a loopback `socket()`, which made the watchdog report the port as closed while it
-  was listening perfectly well.
-- Termux 0.109+ to report the script's result. It is not required for pinning: an older
-  Termux ignores the pending intent and the port probe remains the fallback.
+The app needs the `INTERNET` permission even for a loopback `socket()`: without
+it Android refuses the connect, and the probe reports the port as closed while
+adbd is listening.
 
 ## See also
 

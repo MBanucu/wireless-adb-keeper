@@ -191,7 +191,8 @@ documented: keep Termux, close the issue as "not feasible unrooted".
 and wireless debugging on, `PinnedPort` logged `pin.tls_ok` 5 s after Wi-Fi came
 up and 5555 was listening 7 s after `sys.boot_completed`, while the user was
 still `RUNNING_LOCKED`. mDNS is tried first, then local listening ports in the
-ephemeral range. Termux remains the fallback; `WifiRadio` still uses Termux.
+ephemeral range. M4 removed the Termux pin fallback; `WifiRadio` keeps an
+optional Termux helper only for turning the radio on.
 
 With a trusted key, the app can now do what the scripts did:
 
@@ -215,8 +216,8 @@ With a trusted key, the app can now do what the scripts did:
   200 ms and 177 ms across two runs, 3 poll attempts each — so the ≤30 s and ≈60 s
   targets below are bound by how often the app looks, not by the client.
 - `WifiRadio` switches to `shell:svc wifi enable` over the now-trusted key, with the
-  Termux path kept as fallback until M4 removes it. (Moved here from M1: the app cannot
-  authenticate before M2.)
+  Termux path kept as an optional helper for the radio-off case. (Moved here from M1:
+  the app cannot authenticate before M2.)
 
 *Done when:* start from `adb usb` with no Termux scripts present and get 5555
 reachable in ≤ 30 s; reboot untouched and get 5555 reachable within the current
@@ -224,10 +225,12 @@ reachable in ≤ 30 s; reboot untouched and get 5555 reachable within the curren
 
 ### M4 — Termux becomes optional, then absent · [#6](https://github.com/MBanucu/wireless-adb-keeper/issues/6)
 
-- Remove the `RUN_COMMAND` intents, `PinnedPort.SCRIPT`, `WifiRadio` fallback,
-  the permission from the manifest, and the grant from `scripts/install.sh`.
-- Delete `scripts/pin-adb-port.sh` / `scripts/wifi-on.sh` from the app's runtime requirements (keep
-  them in the repo for the Android ≤10 path if that path is kept).
+- Remove the pin's `RUN_COMMAND` path, `PinnedPort.SCRIPT`, the Termux pin
+  transport and the pin-result plumbing. Keep the manifest permission and
+  `WifiRadio`'s optional `wifi-on.sh` helper for the radio-off case, and keep
+  the grant in `scripts/install.sh` as an optional step.
+- Keep `scripts/pin-adb-port.sh` / `scripts/wifi-on.sh` in the repo for the
+  Android ≤10 and manual paths; the app only runs `wifi-on.sh`.
 - Update `README.md`: components table, requirements, limitations, and the
   security note that `tcpip` mode is still unencrypted RSA auth on 5555.
 - Settle the build split from constraint 3: the Termux-free APK is the Gradle artifact, so

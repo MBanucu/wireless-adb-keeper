@@ -43,8 +43,8 @@ That measurement predates #113, #68 and #131. The Gradle build now also resolves
 `io.github.mbanucu:termux-run-command:0.1.0` from Maven Central, all SHA-256
 pinned. The bootstrap APK has neither an in-app autostart grant nor a working
 control surface, and its Diag journal is a plain fallback block, but it does run
-the last two for Termux pinning: `build.sh` compiles and dexes the
-byte-identical vendored copies under `third_party/termux-libs` (see
+the last two for the optional Termux Wi-Fi helper: `build.sh` compiles and dexes
+the byte-identical vendored copies under `third_party/termux-libs` (see
 [Build](build.md#updating-the-vendored-termux-libraries)).
 
 ## The two builds
@@ -224,8 +224,9 @@ has no `kotlin.*` classes), so it needs no exclusion and is not vendored.
 dependencies and no resources; it is not vendored, and `src/JournalBridge.java`
 keeps the bootstrap's `src/`-only build compiling with a plain fallback.
 `termux-result`/`termux-run-command` 0.1.0 are the exception: `build.sh` needs
-them for pinning and cannot resolve Maven, so the exact bytes are committed
-under `third_party/termux-libs` as well as resolved by Gradle.
+them for the optional `wifi-on.sh` helper and cannot resolve Maven, so the exact
+bytes are committed under `third_party/termux-libs` as well as resolved by
+Gradle.
 `verifyVendoredTermux` fails if the two copies drift.
 
 `./gradlew checkDependencyPolicy` is part of `probe` and `check`. It asserts

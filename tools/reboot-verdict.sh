@@ -851,7 +851,7 @@ check() {
             fi
         fi
 
-        critical='svc\.start_failed|svc\.start_refused|pin\.script_failed|pin\.run_refused|pin\.port_closed|wifi\.suggest\.decrypt_failed|wifi\.suggest\.no_password|wifi\.suggest\.build_failed|wifi\.suggest\.refused|wifi\.secret\.undecryptable'
+        critical='svc\.start_failed|svc\.start_refused|pin\.tls_failed|wifi\.suggest\.decrypt_failed|wifi\.suggest\.no_password|wifi\.suggest\.build_failed|wifi\.suggest\.refused|wifi\.secret\.undecryptable'
         failures_after_boot=$(printf '%s\n' "$after_boot_lines" |
             grep -E " (error|warn) ($critical) " | head -n 3 || true)
         if [ -n "$failures_after_boot" ]; then

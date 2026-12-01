@@ -74,11 +74,11 @@ check_file "build.sh dexes the bundled pin" "$ROOT/build.sh" \
     '--include "\$termux_bundle"'
 check_file "tests/unit.sh puts the parser on the test classpath" "$ROOT/tests/unit.sh" \
     'termux_result_jar'
-check_file "PinnedPort sends the library intent" \
-    "$ROOT/src/io/github/mbanucu/wirelessadbkeeper/PinnedPort.java" \
+check_file "WifiRadio sends the library intent" \
+    "$ROOT/src/io/github/mbanucu/wirelessadbkeeper/WifiRadio.java" \
     'TermuxCommand.builder'
-check_file "PinnedPort reads the library contract" \
-    "$ROOT/src/io/github/mbanucu/wirelessadbkeeper/PinnedPort.java" \
+check_file "WifiRadio reads the library contract" \
+    "$ROOT/src/io/github/mbanucu/wirelessadbkeeper/WifiRadio.java" \
     'TermuxContract\.'
 check_file "TermuxResultService parses with the library" \
     "$ROOT/src/io/github/mbanucu/wirelessadbkeeper/TermuxResultService.java" \

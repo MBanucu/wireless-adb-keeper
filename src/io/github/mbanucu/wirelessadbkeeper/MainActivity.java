@@ -296,10 +296,10 @@ public class MainActivity extends Activity {
 
         root.addView(sectionLabel("ADB port"));
         action(root, "Pin adb port " + PinnedPort.PORT + " now",
-                "Sends `adb tcpip 5555` through the app's paired key (or Termux when the key "
-                        + "is not paired) right now, so adbd listens on the fixed port even after "
-                        + "it restarts. The monitor service otherwise does this automatically when "
-                        + "the port closes.",
+                "Sends `adb tcpip 5555` through the app's paired key right now, so adbd "
+                        + "listens on the fixed port even after it restarts. The monitor "
+                        + "service otherwise does this automatically when the port closes. "
+                        + "The dependency-free build has no adb client and cannot pin.",
                 false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1038,10 +1038,11 @@ public class MainActivity extends Activity {
                 + "Android makes you approve a dialog on every reconnect.\n"
                 + "- The fixed port 5555 is kept by the app's own ADB key: when the port is closed, "
                 + "the app sends 'tcpip:5555' over its trusted TLS connection. If the key is not "
-                + "paired, it falls back to Termux running wireless-adb-keeper/pin-adb-port.sh. "
-                + "The dependency-free build.sh APK always uses the Termux fallback. One-time "
-                + "grant (Termux fallback only): pm grant io.github.mbanucu.wirelessadbkeeper "
-                + "com.termux.permission.RUN_COMMAND\n"
+                + "paired, the attempt is reported as failed; the dependency-free build.sh APK has "
+                + "no adb client and cannot pin. Termux is not used for pinning.\n"
+                + "- The optional Termux wifi-on.sh helper can still turn the radio on when the app "
+                + "key cannot. One-time grant (Wi-Fi helper only): pm grant "
+                + "io.github.mbanucu.wirelessadbkeeper com.termux.permission.RUN_COMMAND\n"
                 + "- Only devices already paired with this phone can connect. "
                 + "Revoke pairings in Developer options if needed.", 12, MUTED);
         help.setTextIsSelectable(true);
@@ -1350,7 +1351,6 @@ public class MainActivity extends Activity {
                 ? (LocalWifi.hasLocationPermission(this) ? "granted" : "not granted") : null;
         String port = PinnedPort.state();
         String tls = MonitorService.tlsStatus();
-        String pinResult = PinnedPort.result();
         String wifiResult = WifiRadio.result();
         String link = running ? LocalWifi.state : "off";
         String detail = running ? LocalWifi.detail : null;
@@ -1360,7 +1360,7 @@ public class MainActivity extends Activity {
         StringBuilder key = new StringBuilder()
                 .append(permission).append('|').append(location).append('|').append(wifi)
                 .append('|').append(wireless).append('|').append(running).append('|')
-                .append(port).append('|').append(pinResult).append('|')
+                .append(port).append('|')
                 .append(tls).append('|')
                 .append(wifiResult).append('|').append(autoMode).append('|').append(link)
                 .append('|').append(detail).append('|').append(job);
@@ -1377,7 +1377,6 @@ public class MainActivity extends Activity {
         addRow("Service", running ? "running" : "stopped", running ? OK : BAD);
         addRow("Pinned port", port);
         addRow("TLS port", tls);
-        addRow("Pin result", pinResult, resultColor(pinResult));
         if (!"none".equals(wifiResult)) {
             addRow("Wi-Fi script", wifiResult, resultColor(wifiResult));
         }
@@ -1403,7 +1402,7 @@ public class MainActivity extends Activity {
         addRow(label, value, null);
     }
 
-    /** Green for a script that said it worked, red for a script error. */
+    /** Green for the Wi-Fi script that said it worked, red for a script error. */
     private Integer resultColor(String value) {
         if (value == null || "none".equals(value)) return null;
         if (value.startsWith("error=") || value.startsWith("no RESULT")) return BAD;
@@ -1515,15 +1514,8 @@ public class MainActivity extends Activity {
         }
         if ("Pinned port".equals(label)) {
             return "Whether adbd answers on 127.0.0.1:5555, the fixed port a laptop connects "
-                    + "to. It is kept open by the app's paired key when available, with Termux "
-                    + "as the fallback.";
-        }
-        if ("Pin result".equals(label)) {
-            return "The last line Termux's pin-adb-port.sh printed when Termux took the "
-                    + "fallback, plus its exit code and the first stderr line. Termux 0.109+ "
-                    + "sends this back through RUN_COMMAND_PENDING_INTENT; older builds show "
-                    + "'none' and only the port probe is available, which is journalled as "
-                    + "pin.fallback.";
+                    + "to. The Gradle build keeps it open with the app's paired key; the "
+                    + "dependency-free build has no adb client and cannot pin.";
         }
         if ("Wi-Fi script".equals(label)) {
             return "The last RESULT line from wifi-on.sh when Termux took the Wi-Fi-on "

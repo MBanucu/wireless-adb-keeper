@@ -245,7 +245,7 @@ public final class Keeper {
         return MonitorService.running ? "monitor" : "next start";
     }
 
-    /** Sends `adb tcpip 5555` through the app key, then Termux, right now. */
+    /** Sends `adb tcpip 5555` through the app's paired key right now. */
     public static String pinPort(Context c) {
         return "pinned_port=" + PinnedPort.force(c);
     }
@@ -351,8 +351,9 @@ public final class Keeper {
             m.put("last_result", detail);
         }
         m.put("job", jobScheduled(c) ? "scheduled" : "not scheduled");
-        m.put("termux", PinnedPort.termuxUsable(c) ? "usable"
-                : PinnedPort.hasTermux(c) ? "no RUN_COMMAND grant" : "not installed");
+        m.put("termux", WifiRadio.termuxUsable(c) ? "usable (Wi-Fi helper)"
+                : WifiRadio.hasTermux(c) ? "no RUN_COMMAND grant (Wi-Fi helper)"
+                : "not installed (Wi-Fi helper)");
         m.put("ssid", LocalWifi.ssid(c).isEmpty() ? "(none)" : LocalWifi.ssid(c));
         List<Profile> profiles = Profiles.list(c);
         m.put("profiles", String.valueOf(profiles.size()));

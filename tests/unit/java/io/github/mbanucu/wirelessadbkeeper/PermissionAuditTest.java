@@ -34,18 +34,19 @@ public final class PermissionAuditTest {
                 "not granted; fix: adb shell pm grant " + PKG
                         + " android.permission.ACCESS_FINE_LOCATION",
                 value(revoked, "perm.fine_location"));
-        check("a missing Termux is explained before RUN_COMMAND is tried",
-                "not granted; fix: install Termux from F-Droid, then adb shell pm grant "
+        check("a missing Termux is still optional for the Wi-Fi helper",
+                "optional Wi-Fi-on helper: not installed; fix: install Termux"
+                        + " from F-Droid, then adb shell pm grant "
                         + PKG + " com.termux.permission.RUN_COMMAND",
                 value(revoked, "perm.run_command"));
         check("notifications show the system-settings instruction",
                 "not granted; fix: allow notifications in system settings",
                 value(revoked, "perm.notifications"));
         check("the Termux row says how to install it",
-                "not installed; fix: install Termux from F-Droid",
+                "optional Wi-Fi-on helper: not installed; fix: install Termux from F-Droid",
                 value(revoked, "perm.termux"));
         check("allow-external-apps is reported once Termux is present",
-                "not installed; fix: install Termux from F-Droid",
+                "optional Wi-Fi-on helper: not installed; fix: install Termux from F-Droid",
                 value(revoked, "perm.termux_external_apps"));
 
         List<String> granted = DiagSnapshot.lines(PermissionAudit.fields(
@@ -55,15 +56,15 @@ public final class PermissionAuditTest {
                 "granted", value(granted, "perm.write_secure_settings"));
         check("a granted location is just granted",
                 "granted", value(granted, "perm.fine_location"));
-        check("a granted RUN_COMMAND is just granted",
-                "granted", value(granted, "perm.run_command"));
+        check("a granted RUN_COMMAND keeps its optional label",
+                "optional Wi-Fi-on helper: granted", value(granted, "perm.run_command"));
         check("a granted notification is just granted",
                 "granted", value(granted, "perm.notifications"));
-        check("installed Termux is stated plainly",
-                "installed", value(granted, "perm.termux"));
+        check("installed Termux keeps its optional label",
+                "optional Wi-Fi-on helper: installed", value(granted, "perm.termux"));
         check("allow-external-apps is honestly unverifiable",
-                "not verifiable from this app; fix: set allow-external-apps=true"
-                        + " in ~/.termux/termux.properties",
+                "optional Wi-Fi-on helper: not verifiable from this app; fix: set"
+                        + " allow-external-apps=true in ~/.termux/termux.properties",
                 value(granted, "perm.termux_external_apps"));
 
         List<String> beforeTen = DiagSnapshot.lines(PermissionAudit.fields(

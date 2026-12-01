@@ -9,7 +9,7 @@
 
 DISCOVER_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
-# The keeper app pins adbd here when it can (pin-adb-port.sh).
+# The app and the manual pin-adb-port.sh both use this fixed port.
 ADB_PIN_PORT=${ADB_PIN_PORT:-5555}
 
 # The two services adbd advertises over mDNS. The pairing one exists only while

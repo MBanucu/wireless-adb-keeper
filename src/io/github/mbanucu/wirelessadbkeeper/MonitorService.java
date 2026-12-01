@@ -40,7 +40,7 @@ public class MonitorService extends Service {
     /**
      * 5555 is cheap to probe, so it is re-checked more often than the 15 min job.
      * 10 s keeps a port that closes with no network event inside #5's <= 30 s
-     * target; Termux itself is still asked at most once per PinnedPort's 30 s
+     * target; the TLS client is still asked at most once per PinnedPort's 30 s
      * window, whatever this interval does.
      */
     private static final long PIN_CHECK_MS = 10_000L;
@@ -177,13 +177,11 @@ public class MonitorService extends Service {
                 unlockRetries = 0;
                 runBoot(BootFlow.Event.USER_UNLOCKED);
                 scheduleEnsure("user unlocked", 0);
-                // The fallback for an unpaired install: Termux may run now, so
-                // do not spend up to 10 s reporting the port as blocked.
-                // PinnedPort.force bypasses its 30 s ask window too. If the
-                // boot is still waiting for Wi-Fi, the gate holds this attempt
-                // until the network callback reports one.
+                // Retry the pin now instead of waiting for the next tick.
+                // PinnedPort.force bypasses its 30 s ask window. If the boot is
+                // still waiting for Wi-Fi, the gate holds this attempt until
+                // the network callback reports one.
                 if (pinGate != null) {
-                    pinGate.onUserUnlocked();
                     checkPin(true, true);
                 }
             }
@@ -565,10 +563,6 @@ public class MonitorService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         boolean unlocked = userUnlocked();
-        // BOOT_COMPLETED starts the service again after unlock; if the
-        // ACTION_USER_UNLOCKED receiver was missed, do not leave the gate
-        // reporting a locked user for the rest of this service's life.
-        if (unlocked && pinGate != null) pinGate.onUserUnlocked();
         if (ACTION_RELOAD_LOCAL.equals(action) && unlocked) {
             runBoot(BootFlow.Event.SETTINGS_CHANGED);
         } else if (ACTION_CONNECT_LOCAL.equals(action) && unlocked) {
@@ -654,7 +648,7 @@ public class MonitorService extends Service {
                     if (!running) return;
                     Log.i(Ensurer.TAG, "pin check: " + state);
                     if (!recheck && !state.startsWith("listening") && !pinRecheckPending) {
-                        // The Termux script needs a few seconds; probe again
+                        // A TLS pin attempt needs a few seconds; probe again
                         // before the next tick, so a pin that worked is not
                         // reported as closed for a whole interval. PinnedPort's
                         // quiet window keeps the recheck from asking twice.

@@ -14,11 +14,11 @@
 #
 # A reinstall loses every `pm grant`: POST_NOTIFICATIONS and
 # ACCESS_FINE_LOCATION come back ungranted, WRITE_SECURE_SETTINGS and
-# Termux's RUN_COMMAND are never granted automatically at all. Without
-# RUN_COMMAND the app still runs, still logs, and quietly stops being able to
-# pin adbd to port 5555 — which is the moment you have no cable and need it
-# most. So the grants live here, next to the install, instead of in a README
-# nobody re-reads.
+# Termux's RUN_COMMAND are never granted automatically at all. The three
+# Android grants are required; RUN_COMMAND is optional and only enables the
+# Termux wifi-on.sh fallback for the radio-off case. Pinning 5555 uses the
+# app's own paired key and does not need Termux. The grants live here, next to
+# the install, instead of in a README nobody re-reads.
 #
 # DokeOS adds a second prerequisite that no grant can satisfy: the vendor
 # autostart list decides whether the package may receive boot broadcasts at all.
@@ -180,9 +180,10 @@ run_pinned_autostart_cli() {
 }
 
 # Every grant here is one the app cannot obtain on its own: three are
-# signature/development permissions, and Termux's is only reachable through
-# `pm grant` because Termux refuses to run commands for an app it has not
-# been told to trust.
+# signature/development permissions, and the optional Termux helper grant is
+# only reachable through `pm grant` because Termux refuses to run commands for
+# an app it has not been told to trust. A failure on the Termux row is not a
+# pin failure; the app still functions without it.
 for perm in \
     android.permission.WRITE_SECURE_SETTINGS \
     android.permission.ACCESS_FINE_LOCATION \

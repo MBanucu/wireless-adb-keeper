@@ -20,7 +20,7 @@ Termux 0.1.0 pin and the bootstrap wiring.
 | install the APK and grant its permissions | `scripts/install.sh` | yes | yes | yes |
 | keep the adb connection alive across adbd restarts | `scripts/adb-keepalive.sh` | — | — | yes, or at boot |
 | pair this phone's adb over loopback, first time | `scripts/pair-local.sh` | — | — | yes |
-| pin adbd to port 5555 | `scripts/pin-adb-port.sh` | yes | yes | yes |
+| pin adbd to port 5555 by hand (Android ≤10 or recovery) | `scripts/pin-adb-port.sh` | yes | yes | yes |
 | switch the Wi-Fi radio on through adb | `scripts/wifi-on.sh` | yes | yes | yes |
 | allow the app in DokeOS's autostart list | pinned `autostart-allow.sh` from `blackview-autostart` v0.3.0 ([Install](../docs/install.md#the-dokeos-autostart-row)) | yes | yes | yes |
 | reconnect once without a loop | `scripts/reconnect.sh` | yes | yes | yes |
@@ -67,7 +67,7 @@ Gradle APK; the dependency-free bootstrap has neither.
 
 - **Git checkout** (the phone's self-hosted runner): run `scripts/<name>` or the
   root shim during the compatibility window.
-- **Flat copy** (`~/wireless-adb-keeper/`, the path the app's `RUN_COMMAND`
-  fallback uses): copy the real files out of `scripts/` into that directory, as
-  [Install](../docs/install.md#termux-fallback-scripts) shows. The app path then
-  points at the real script, not a shim.
+- **Flat copy** (`~/wireless-adb-keeper/`, the path the app's optional
+  `wifi-on.sh` helper uses): copy the real file out of `scripts/` into that
+  directory, as [Install](../docs/install.md#optional-wi-fi-helper) shows. The
+  app path then points at the real script, not a shim.

@@ -7,7 +7,7 @@ import android.content.Context;
  *
  * <p>This lives in {@code src-pairing} because only the Gradle build has libadb.
  * {@link PinnedPort} loads it by name, so the dependency-free build still
- * compiles and simply keeps the Termux fallback.
+ * compiles; that build has no pin transport.
  */
 public final class TlsPinTransport implements PinTransport {
     private final Context context;

@@ -1,20 +1,12 @@
 package io.github.mbanucu.wirelessadbkeeper;
 
-import io.github.mbanucu.termux.TermuxResult;
-
-import java.util.Locale;
-
 /**
- * The coded reasons a Keeper action or a pin attempt can fail, without Android.
+ * The coded reasons a Keeper action can fail, without Android.
  *
  * <p>Every path in {@link Keeper} that returns {@code error=...} goes through
  * {@link #fail}, which journals exactly one event and returns the same sentence
  * as the reply. The sentence already carries the fix, so a toast and the
  * diagnostics page cannot disagree about what to do next.
- *
- * <p>{@link PinReason} classifies what Termux sent back for
- * {@code pin-adb-port.sh}. Order matters: a missing {@code allow-external-apps}
- * is what Termux reports first, before the script even runs.
  */
 public final class DiagReasons {
 
@@ -47,31 +39,6 @@ public final class DiagReasons {
         private final String code;
 
         Failure(String level, String code) {
-            this.level = level;
-            this.code = code;
-        }
-
-        public String level() {
-            return level;
-        }
-
-        public String code() {
-            return code;
-        }
-    }
-
-    /** What a finished pin script means, in the order the reasons are read. */
-    public enum PinReason {
-        OK("info", "pin.result"),
-        EXTERNAL_APPS_OFF("warn", "pin.external_apps"),
-        RUN_REFUSED("warn", "pin.run_refused"),
-        NO_RESULT("warn", "pin.no_result"),
-        SCRIPT_FAILED("warn", "pin.script_failed");
-
-        private final String level;
-        private final String code;
-
-        PinReason(String level, String code) {
             this.level = level;
             this.code = code;
         }
@@ -150,24 +117,4 @@ public final class DiagReasons {
         return "could not save the network: " + error;
     }
 
-    /**
-     * Classifies a pin result. A missing {@code allow-external-apps} is first
-     * because Termux refuses the whole RUN_COMMAND with that message and the
-     * script never runs; reporting the script's exit code then would be a
-     * wrong diagnosis.
-     */
-    public static PinReason pinReason(TermuxResult result) {
-        if (result == null) return PinReason.NO_RESULT;
-        if (result.ok()) return PinReason.OK;
-        String text = (nullToEmpty(result.errmsg) + " " + nullToEmpty(result.stderr))
-                .toLowerCase(Locale.US);
-        if (text.contains("allow-external-apps")) return PinReason.EXTERNAL_APPS_OFF;
-        if (result.errCode != TermuxResult.ERR_OK) return PinReason.RUN_REFUSED;
-        if (result.line == null) return PinReason.NO_RESULT;
-        return PinReason.SCRIPT_FAILED;
-    }
-
-    private static String nullToEmpty(String value) {
-        return value == null ? "" : value;
-    }
 }

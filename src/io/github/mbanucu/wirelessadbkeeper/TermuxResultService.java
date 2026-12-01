@@ -21,9 +21,10 @@ import io.github.mbanucu.termux.TermuxResult;
  * {@code io.github.mbanucu:termux-result:0.1.0}; {@code tools/ResultProbe.java}
  * pins the parser's half.
  *
- * <p>This is deliberately a service, not a receiver: it is the shape Termux's
- * RUN_COMMAND example uses, and the PendingIntent is created by this app, so
- * the service does not need to be exported.
+ * <p>The only command this app still sends is the optional {@code wifi-on.sh}
+ * helper. This is deliberately a service, not a receiver: it is the shape
+ * Termux's RUN_COMMAND example uses, and the PendingIntent is created by this
+ * app, so the service does not need to be exported.
  */
 public final class TermuxResultService extends Service {
     static final String EXTRA_SCRIPT = "io.github.mbanucu.wirelessadbkeeper.SCRIPT";
@@ -62,18 +63,10 @@ public final class TermuxResultService extends Service {
                 bundle.getString(TermuxContract.RESULT_ERRMSG, ""),
                 SystemClock.elapsedRealtime());
 
-        String code = result.isScript(PinnedPort.SCRIPT_NAME)
-                ? "pin.result" : "script.result";
-        if (result.isScript(PinnedPort.SCRIPT_NAME)) {
-            // PinnedPort owns the pin reason codes: one event, with the specific
-            // cause (allow-external-apps, refused, non-zero, ...).
-            PinnedPort.recordResult(this, result);
-            return;
-        }
         if (result.ok()) {
-            Diag.info(this, code, result.journal());
+            Diag.info(this, "script.result", result.journal());
         } else {
-            Diag.warn(this, code, result.journal());
+            Diag.warn(this, "script.result", result.journal());
         }
         if (result.isScript(WifiRadio.SCRIPT_NAME)) {
             WifiRadio.recordResult(result);
