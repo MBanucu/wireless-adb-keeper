@@ -242,10 +242,12 @@ The device checks run at two levels; neither is a substitute for the other.
 L3a is `tests/emulator.sh`. It is deliberately a wrapper, not a second
 harness: it requires exactly one online `emulator-*` serial (or an explicit
 `--serial`/`EMULATOR_SERIAL`), installs the debuggable Gradle APK, grants the
-three usable permissions, starts the monitor service, exposes 5555 inside the
-guest with `adb reverse tcp:5555 tcp:15555` (host 5555 belongs to the
-emulator's adb transport), and invokes `tests/device.sh
---no-record --only ...` with `DEVICE_STATE=tests/out/emulator-state`. The
+three usable permissions, starts the monitor service, and makes sure 5555
+listens inside the guest: the API 35 image's adbd already owns the port, and
+when an image does not, the wrapper exposes it with `adb reverse tcp:5555
+tcp:15555` (host 5555 belongs to the emulator's adb transport). It then runs
+`tests/device.sh --no-record --only ...` with
+`DEVICE_STATE=tests/out/emulator-state`. The
 runner's snapshot/restore trap, `zz-test-*` cleanup and exit codes are
 unchanged. A missing emulator or a non-emulator serial is exit 3, never a pass;
 a failed install is exit 1; a restore that still leaves a snapshot is exit 1.
@@ -254,8 +256,9 @@ The workflow runs `.github/scripts/emulator-e2e.sh` as its one `script:` line:
 file owns the logcat capture, the exit code and the evidence collection.
 
 A fresh AVD has no Termux and no paired adb key, so L3a does not test the pin
-path. The reverse listener is an independent 5555 listener for the port
-assertions, not the app's `tcpip:5555` request. L3a also does not run
+path. The guest listener (the image's adbd, or the reverse fallback) is an
+independent 5555 listener for the port assertions, not the app's
+`tcpip:5555` request. L3a also does not run
 screenstream (it uses `--no-record`), `cap` by default, the `permissions`
 suite (the runner supports it, but this subset is the five above), `wifi`,
 `reach`, `journal`, the mDNS/moved-port checks, `svc wifi`, Termux
@@ -270,7 +273,7 @@ phone with `bash tests/device.sh`; `--slow` adds `cap`, `--allow-reboot` opts
 into the reboot check, and `DEVICE_WIFI_PASSPHRASE` opts into `wifi`.
 
 Both tiers use `phone-tools`: `phone-prepare --json --stay-on` before a run and
-`--restore` on the way out. L3a pins `phone-tools==0.1.3` and supplies a dummy
+`--restore` on the way out. L3a pins `phone-tools==0.1.4` and supplies a dummy
 `PHONE_PIN`; a fresh AVD's keyguard is already dismissible, so the PIN is not
 typed while it is dismissed.
 
@@ -382,7 +385,7 @@ Requirements for tier 1 (and for the recorded tier's non-UI checks):
 - On the phone (L3b), Termux with the `RUN_COMMAND` grant is needed by the
   pin/connect checks, as on a normal install. Use `--serial` (or
   `PHONE_SERIAL`) when more than one adb target is attached. L3a has no Termux;
-  its reverse listener is not a pin, so it does not run those checks.
+  its guest listener is not a pin, so it does not run those checks.
 
 Exit codes, one convention across the device suites:
 

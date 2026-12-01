@@ -56,7 +56,7 @@ jobs:
       - name: Install phone-tools
         run: |
           python3 -m venv "$RUNNER_TEMP/phone-tools"
-          "$RUNNER_TEMP/phone-tools/bin/pip" install --disable-pip-version-check "phone-tools==0.1.3"
+          "$RUNNER_TEMP/phone-tools/bin/pip" install --disable-pip-version-check "phone-tools==0.1.4"
           echo "$RUNNER_TEMP/phone-tools/bin" >> "$GITHUB_PATH"
 
       # The suites need the debuggable Gradle APK for run-as, not build.sh's.

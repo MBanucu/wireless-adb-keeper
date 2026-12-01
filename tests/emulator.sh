@@ -14,11 +14,12 @@
 # are L3b and run only in tests/device.sh against the phone.
 #
 # A hosted AVD has no Termux and no paired adb key, so it cannot pin 5555 the
-# way the phone does. The wrapper exposes 5555 inside the guest with
-# `adb reverse tcp:5555 tcp:15555`; the suites can then assert that the provider
-# agrees with an independent listener. The host side cannot be 5555: the
-# emulator's adb transport already owns that port on the runner. The pin path
-# itself remains L3b.
+# way the phone does. The suites only need an independent listener on 5555: the
+# API 35 image's adbd already listens there inside the guest, and when it does
+# the wrapper reuses it. On an image where the guest port is free, the wrapper
+# exposes it with `adb reverse tcp:5555 tcp:15555` instead; the host side cannot
+# be 5555 because the emulator's adb transport already owns that port on the
+# runner. The pin path itself remains L3b.
 #
 # Exit codes follow tests/device.sh: 0 all selected checks passed; 1 install,
 # setup or a suite/restore failed; 2 usage; 3 blocked (no adb, no emulator, an
@@ -262,9 +263,10 @@ grant_usable_permissions() {
 }
 
 # status.sh and recovery.sh assert an independent listener on 5555. A hosted
-# AVD has neither Termux nor the phone's paired key, so the wrapper opens the
-# port with adb reverse instead of pretending the app pinned it. L3b still
-# owns the real pin path.
+# AVD has neither Termux nor the phone's paired key, so the wrapper only needs
+# some listener there, not the app's pin: the image's adbd usually owns 5555
+# already, and adb reverse is the fallback when it does not. L3b still owns the
+# real pin path.
 listening() {
     local net
     net=$("$adb" -s "$serial" shell \
@@ -281,15 +283,35 @@ listening() {
         >/dev/null 2>&1
 }
 
+diagnose_port_owner() {
+    local out
+    printf 'emulator: guest port %s before reverse:\n' "$reverse_port" >&2
+    out=$("$adb" -s "$serial" shell \
+        'getprop service.adb.tcp.port; getprop persist.adb.tcp.port; \
+         grep -i ":15B3 " /proc/net/tcp /proc/net/tcp6 2>/dev/null; \
+         ss -ltn 2>/dev/null | grep -i ":5555 "' 2>&1 || true)
+    printf '%s\n' "$out" | sed 's/^/emulator:   /' >&2
+}
+
 prepare_port() {
     local out i
-    # A killed wrapper may have left the reverse in place; removing it first is
-    # idempotent, while a real listener owned by something else still fails the
-    # add below and stops the run instead of pretending the port is the app's.
+    diagnose_port_owner
+    # A killed wrapper may have left its reverse in place. Removing the mapping
+    # is idempotent and does not touch a listener the image owns, so do it
+    # before deciding which kind of listener this run has.
     "$adb" -s "$serial" reverse --remove "tcp:$reverse_port" >/dev/null 2>&1 || true
+    if listening; then
+        # The API 35 image's adbd listens on the guest's 5555. That is the same
+        # independent listener the suites assert, and a pin of the same port
+        # would fail on top of it.
+        printf 'emulator: 127.0.0.1:%s already listens in the guest (the AVD adbd); no reverse added\n' \
+            "$reverse_port"
+        return 0
+    fi
     if ! out=$("$adb" -s "$serial" reverse \
             "tcp:$reverse_port" "tcp:$reverse_host_port" 2>&1); then
         echo "cannot run: adb reverse tcp:$reverse_port to host tcp:$reverse_host_port failed: $out" >&2
+        diagnose_port_owner
         return 1
     fi
     reverse_set=1
@@ -305,6 +327,27 @@ prepare_port() {
     done
     echo "cannot run: adb reverse did not produce a listener on 127.0.0.1:$reverse_port" >&2
     return 1
+}
+
+# phone-tools' unlock reads the keyguard state from the SystemUI service dump.
+# An AVD that does not expose the field it looks for reports "unknown" and
+# phone-prepare refuses to claim the device. Print what the dump says before
+# the runner turns that into an exit code, so the next red run is diagnosable
+# without a local emulator.
+diagnose_keyguard() {
+    local out
+    out=$("$adb" -s "$serial" shell \
+        'dumpsys activity service com.android.systemui 2>&1 \
+            | grep -iE "keyguard|bouncer|lockout|showing" | head -40' 2>&1 || true)
+    if [ -n "$out" ]; then
+        printf 'emulator: SystemUI keyguard lines:\n%s\n' "$out" \
+            | sed 's/^/emulator:   /'
+    else
+        printf 'emulator: the SystemUI service dump has no keyguard/bouncer/showing lines\n'
+        "$adb" -s "$serial" shell \
+            'dumpsys activity service com.android.systemui 2>&1 | head -5' \
+            2>&1 | sed 's/^/emulator:   /' || true
+    fi
 }
 
 # A fresh install has no monitor running. The suites assume the app is already
@@ -358,6 +401,7 @@ install_apk || exit 1
 grant_usable_permissions || exit 1
 prepare_port || exit 1
 start_app || exit 1
+diagnose_keyguard
 
 suites=status,diag,redaction,recovery,errors
 [ "$slow" = 1 ] && suites=$suites,cap

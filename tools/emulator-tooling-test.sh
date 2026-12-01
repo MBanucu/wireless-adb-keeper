@@ -83,8 +83,8 @@ case $cmd in
         ;;
     reverse)
         case " $* " in
-            *" --remove "*) ;;
-            *) printf '5555\n' ;;
+            *" --remove "*) rm -f "$state/reverse-5555" ;;
+            *) : > "$state/reverse-5555"; printf '5555\n' ;;
         esac
         ;;
     shell)
@@ -97,9 +97,19 @@ case $cmd in
                 printf 'Result: Bundle[{code=0, data=service=running\n'
                 printf 'pinned_port=listening on 5555}]\n'
                 ;;
+            *"nc 127.0.0.1 5555"*)
+                # A listener exists after our reverse, or when the case models
+                # an AVD whose adbd already owns the guest port.
+                if [ "${FAKE_GUEST_5555:-0}" = 1 ] || [ -f "$state/reverse-5555" ]; then
+                    exit 0
+                fi
+                exit 1
+                ;;
             *"/proc/net/tcp"*)
-                printf '  sl  local_address rem_address st\n'
-                printf '   0: 0100007F:15B3 00000000:0000 0A fake-listener\n'
+                if [ "${FAKE_GUEST_5555:-0}" = 1 ] || [ -f "$state/reverse-5555" ]; then
+                    printf '  sl  local_address rem_address st\n'
+                    printf '   0: 0100007F:15B3 00000000:0000 0A fake-listener\n'
+                fi
                 ;;
         esac
         ;;
@@ -292,6 +302,21 @@ if [ -e "$DEVSTATE/ready" ]; then
 else
     check "a clean run removed the snapshot" 1
 fi
+
+# 8b. The API 35 image's adbd already owns the guest's 5555. That is the
+#     independent listener the suites assert, so the wrapper reuses it and does
+#     not try to bind a reverse of the same port (which fails on the AVD).
+reset
+run_case "an existing guest listener is reused" 0 \
+    FAKE_GUEST_5555=1 -- --apk "$WORK/app-debug.apk"
+saw "the existing listener is named" "already listens in the guest"
+if grep -qE '^-s emulator-5554 reverse tcp:5555 tcp:15555$' "$STATE/calls.log"; then
+    check "no reverse was added over the existing listener" 0
+else
+    check "no reverse was added over the existing listener" 1
+fi
+logged "$STATE/runner.log" "the reused-listener run still ran the suites" \
+    '^--serial emulator-5554 --no-record --only status,diag,redaction,recovery,errors'
 
 # 9. --slow adds cap and only cap.
 reset
