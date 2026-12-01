@@ -329,6 +329,27 @@ prepare_port() {
     return 1
 }
 
+# phone-tools' unlock reads the keyguard state from the SystemUI service dump.
+# An AVD that does not expose the field it looks for reports "unknown" and
+# phone-prepare refuses to claim the device. Print what the dump says before
+# the runner turns that into an exit code, so the next red run is diagnosable
+# without a local emulator.
+diagnose_keyguard() {
+    local out
+    out=$("$adb" -s "$serial" shell \
+        'dumpsys activity service com.android.systemui 2>&1 \
+            | grep -iE "keyguard|bouncer|lockout|showing" | head -40' 2>&1 || true)
+    if [ -n "$out" ]; then
+        printf 'emulator: SystemUI keyguard lines:\n%s\n' "$out" \
+            | sed 's/^/emulator:   /'
+    else
+        printf 'emulator: the SystemUI service dump has no keyguard/bouncer/showing lines\n'
+        "$adb" -s "$serial" shell \
+            'dumpsys activity service com.android.systemui 2>&1 | head -5' \
+            2>&1 | sed 's/^/emulator:   /' || true
+    fi
+}
+
 # A fresh install has no monitor running. The suites assume the app is already
 # up (as it is on the phone), and the monitor's first pin tick is 8 s after the
 # service starts. Start it explicitly and wait until the app itself reports the
@@ -380,6 +401,7 @@ install_apk || exit 1
 grant_usable_permissions || exit 1
 prepare_port || exit 1
 start_app || exit 1
+diagnose_keyguard
 
 suites=status,diag,redaction,recovery,errors
 [ "$slow" = 1 ] && suites=$suites,cap
