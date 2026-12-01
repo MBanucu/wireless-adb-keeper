@@ -281,15 +281,27 @@ listening() {
         >/dev/null 2>&1
 }
 
+diagnose_port_owner() {
+    local out
+    printf 'emulator: guest port %s before reverse:\n' "$reverse_port" >&2
+    out=$("$adb" -s "$serial" shell \
+        'getprop service.adb.tcp.port; getprop persist.adb.tcp.port; \
+         grep -i ":15B3 " /proc/net/tcp /proc/net/tcp6 2>/dev/null; \
+         ss -ltn 2>/dev/null | grep -i ":5555 "' 2>&1 || true)
+    printf '%s\n' "$out" | sed 's/^/emulator:   /' >&2
+}
+
 prepare_port() {
     local out i
     # A killed wrapper may have left the reverse in place; removing it first is
     # idempotent, while a real listener owned by something else still fails the
     # add below and stops the run instead of pretending the port is the app's.
+    diagnose_port_owner
     "$adb" -s "$serial" reverse --remove "tcp:$reverse_port" >/dev/null 2>&1 || true
     if ! out=$("$adb" -s "$serial" reverse \
             "tcp:$reverse_port" "tcp:$reverse_host_port" 2>&1); then
         echo "cannot run: adb reverse tcp:$reverse_port to host tcp:$reverse_host_port failed: $out" >&2
+        diagnose_port_owner
         return 1
     fi
     reverse_set=1
