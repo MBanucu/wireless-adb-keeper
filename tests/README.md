@@ -293,7 +293,7 @@ logged line count with the `run-as` file.
 
 1. **Recorded — the default.** `tests/device.sh` starts one
    `screenstream_client.run.Run` for the whole pass. It installs the pinned
-   0.5.1 APK, records `screen.mp4`, opens the UI recorder and writes
+   0.6.1 APK, records `screen.mp4`, opens the UI recorder and writes
    `run.json`, `index.csv`, `events.ndjson`, the snapshots and
    `actions.jsonl` into `tests/out/device/<run>/screenstream/`. Each suite is a
    mark on the recording's clock; a failed check is marked too, and the session
@@ -302,7 +302,7 @@ logged line count with the `run-as` file.
    coordinates. The report prints `report: tier=recorded` and the directory.
 
    Install the recorder with `pip install screenstream-client` and put the
-   release APK at `tests/out/screenstream-0.5.1.apk`, or set
+   release APK at `tests/out/screenstream-0.6.1.apk`, or set
    `SCREENSTREAM_APK`. Its SHA-256 is pinned in the session script and checked
    before anything is installed. A missing client, APK or executable is a
    printed reason and a tier-1 run, never a silent skip; `--no-record` is the

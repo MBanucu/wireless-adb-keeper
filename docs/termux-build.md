@@ -38,7 +38,7 @@ Verified on 2026-11-24 on Termux aarch64 / Android 15, unrooted, with
 That measurement predates #113, #68 and #131. The Gradle build now also resolves
 `io.github.mbanucu:blackview-autostart:0.2.0`,
 `io.github.mbanucu:android-control-surface:0.4.0`,
-`io.github.mbanucu:android-accessible-terminal:0.3.0`,
+`io.github.mbanucu:android-accessible-terminal:0.3.1`,
 `io.github.mbanucu:termux-result:0.1.0` and
 `io.github.mbanucu:termux-run-command:0.1.0` from Maven Central, all SHA-256
 pinned. The bootstrap APK has neither an in-app autostart grant nor a working
@@ -204,7 +204,7 @@ artifact, including `libadb-android`, its transitive
 `com.github.MuntashirAkon.spake2-java:spake2-android`,
 `hiddenapibypass`, `io.github.mbanucu:blackview-autostart:0.2.0`,
 `io.github.mbanucu:android-control-surface:0.4.0`,
-`io.github.mbanucu:android-accessible-terminal:0.3.0`,
+`io.github.mbanucu:android-accessible-terminal:0.3.1`,
 `io.github.mbanucu:termux-result:0.1.0` and
 `io.github.mbanucu:termux-run-command:0.1.0` from Maven Central.
 Dependency verification runs on every build; a changed artifact fails with
@@ -220,7 +220,7 @@ is unreachable, the cache or a controlled mirror of the same bytes is the
 fallback. `android-control-surface` 0.4.0 is the same: a plain-Java AAR with no
 runtime dependencies (its POM and Gradle module name none, and `classes.jar`
 has no `kotlin.*` classes), so it needs no exclusion and is not vendored.
-`android-accessible-terminal` 0.3.0 is also a plain-Java AAR with no runtime
+`android-accessible-terminal` 0.3.1 is also a plain-Java AAR with no runtime
 dependencies and no resources; it is not vendored, and `src/JournalBridge.java`
 keeps the bootstrap's `src/`-only build compiling with a plain fallback.
 `termux-result`/`termux-run-command` 0.1.0 are the exception: `build.sh` needs

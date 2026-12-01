@@ -43,7 +43,7 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   dependency-free bootstrap has no AAR, so the same components answer with an
   explicit not-built error there.
 - `JournalPanes` — the read-only Diagnostics journal and previous-journal
-  panes. `io.github.mbanucu:android-accessible-terminal:0.3.0` (Maven Central,
+  panes. `io.github.mbanucu:android-accessible-terminal:0.3.1` (Maven Central,
   GPL-3.0-or-later like this app) owns the grid, scrollback, row accessibility
   nodes and selection copy; `src-journal/JournalPanes.java` only creates a
   `TerminalView`, appends the lines `Diag.journal()` already returns and adds

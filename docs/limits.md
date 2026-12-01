@@ -23,7 +23,7 @@
   Gradle APK for `scripts/keeper.sh` and `scripts/keeperctl.sh`.
 - The Diag journal's read-only terminal grid, scrollback, row accessibility
   nodes and selection copy belong to
-  `io.github.mbanucu:android-accessible-terminal:0.3.0`, which only the Gradle
+  `io.github.mbanucu:android-accessible-terminal:0.3.1`, which only the Gradle
   APK resolves. The dependency-free `build.sh` APK shows the same journal in a
   plain scrollable text fallback through `JournalBridge`; it has no terminal
   scrollback, row nodes or selection copy. The journal file and its `run-as`
