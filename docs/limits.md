@@ -21,6 +21,13 @@
   receiver but answers every method with `error=<method> is not built into this
   APK ...`, never `NoClassDefFoundError` and never a silent success. Use the
   Gradle APK for `scripts/keeper.sh` and `scripts/keeperctl.sh`.
+- The Diag journal's read-only terminal grid, scrollback, row accessibility
+  nodes and selection copy belong to
+  `io.github.mbanucu:android-accessible-terminal:0.3.0`, which only the Gradle
+  APK resolves. The dependency-free `build.sh` APK shows the same journal in a
+  plain scrollable text fallback through `JournalBridge`; it has no terminal
+  scrollback, row nodes or selection copy. The journal file and its `run-as`
+  contract are identical in both builds.
 - Termux result parsing and the `RUN_COMMAND` intent belong to
   `io.github.mbanucu:termux-result:0.1.0` and
   `io.github.mbanucu:termux-run-command:0.1.0`. The Gradle APK resolves them

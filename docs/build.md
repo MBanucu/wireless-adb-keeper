@@ -14,8 +14,8 @@ There are two builds, and the difference is a contract, not an accident:
 
 | build | command | APK | feature set | needs |
 | --- | --- | --- | --- | --- |
-| **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path, pairing (`src-pairing`, `libadb-android`), in-app DokeOS autostart (`src-autostart`, `blackview-autostart`) and the full control surface (`src-control`, `android-control-surface`) | JDK 17+, Android SDK 35, Termux `aapt2` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only, with the published Termux parser/intent from the vendored 0.1.0 pin: no dependency resolution, no native library, no pairing, no in-app autostart, no control library (provider/receiver answer an explicit not-built error) | the vendored `third_party/termux-apkbuild` and `third_party/termux-libs`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
+| **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path, pairing (`src-pairing`, `libadb-android`), in-app DokeOS autostart (`src-autostart`, `blackview-autostart`), the full control surface (`src-control`, `android-control-surface`) and the read-only journal panes (`src-journal`, `android-accessible-terminal`) | JDK 17+, Android SDK 35, Termux `aapt2` |
+| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only, with the published Termux parser/intent from the vendored 0.1.0 pin: no dependency resolution, no native library, no pairing, no in-app autostart, no control library (provider/receiver answer an explicit not-built error), and a plain scrollable journal fallback instead of the terminal panes | the vendored `third_party/termux-apkbuild` and `third_party/termux-libs`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
 
 Gradle is canonical because it is the complete app. `build.sh` remains the
 dependency-free bootstrap: it must keep working with no network, no Gradle and
@@ -43,15 +43,17 @@ minSdk: the wrapper does not pass `--min-sdk`, so the tool reads
 `minSdk` bump cannot leave the dex behind.
 
 This build has no dependency resolution at all: no Gradle, no Maven, no
-network. It therefore cannot resolve `libadb-android`, `blackview-autostart` or
-`android-control-surface`; it compiles `src/` only, so there is no pairing
-screen, **no in-app DokeOS autostart grant**, and **no working control surface**.
-That is deliberate (#113, #68): the alternative is a second copy of the screen
-walk or of the uid gate and token, which is the duplication the libraries exist
-to remove. The control call answers explicitly that the requested method is not
-built into this APK, and `scripts/install.sh --autostart` falls back to the
-pinned CLI. [Install](install.md#the-dokeos-autostart-row) describes the
-fallback; [Limits](limits.md) lists the reduced feature set.
+network. It therefore cannot resolve `libadb-android`, `blackview-autostart`,
+`android-control-surface` or `android-accessible-terminal`; it compiles `src/`
+only, so there is no pairing screen, **no in-app DokeOS autostart grant**, **no
+working control surface**, and the Diag journal falls back to a plain scrollable
+text block. That is deliberate (#113, #68, #131): the alternative is a second
+copy of the screen walk, of the uid gate and token, or of the terminal
+grid/accessibility tree, which is the duplication the libraries exist to remove.
+The control call answers explicitly that the requested method is not built into
+this APK, and `scripts/install.sh --autostart` falls back to the pinned CLI.
+[Install](install.md#the-dokeos-autostart-row) describes the fallback;
+[Limits](limits.md) lists the reduced feature set.
 
 It does use the published Termux library. `src/` builds the `RUN_COMMAND`
 intent and parses the result through `io.github.mbanucu:termux-result:0.1.0` and
@@ -166,17 +168,19 @@ cannot update the other.
 ### Dependency policy
 
 `gradle/libs.versions.toml` owns AGP, `compileSdk`, `libadb-android`,
-`blackview-autostart`, `android-control-surface`, `termux-result` and
-`termux-run-command`; no version is a string in
-`build.gradle.kts`. `blackview-autostart` and `android-control-surface` come
-from Maven Central; `libadb-android` is a JitPack artifact, so the build pins
-each one twice:
+`blackview-autostart`, `android-control-surface`,
+`android-accessible-terminal`, `termux-result` and `termux-run-command`; no
+version is a string in `build.gradle.kts`. `blackview-autostart`,
+`android-control-surface` and `android-accessible-terminal` come from Maven
+Central; `libadb-android` is a JitPack artifact, so the build pins each one
+twice:
 
 - `gradle/verification-metadata.xml` carries a SHA-256 for every artifact,
   including `libadb-android`, its `spake2` transitive, `blackview-autostart`,
-  `android-control-surface`, `termux-result` and `termux-run-command`. A re-published artifact fails the build
-  instead of entering it unnoticed; `checkDependencyPolicy` fails if any pinned
-  version loses its component or artifact checksum.
+  `android-control-surface`, `android-accessible-terminal`, `termux-result` and
+  `termux-run-command`. A re-published artifact fails the build instead of
+  entering it unnoticed; `checkDependencyPolicy` fails if any pinned version
+  loses its component or artifact checksum.
 - `gradle/vendor/` is a committed, project-controlled Maven repository holding
   both libadb modules. `settings.gradle.kts` resolves it first, so a fresh
   checkout needs no JitPack; `tools/vendor-libadb.sh` (re)creates it and refuses

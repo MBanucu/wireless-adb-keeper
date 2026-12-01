@@ -279,7 +279,15 @@ The slow `cap` suite is the one long default check. Each host-side `keeper`
 call starts a new adb shell and `content` process (about 1.1 s), so 210 calls
 used to take about 229 s. The calls are now issued in two device-side parallel
 batches, followed by one sequential write to make the newest event
-(`auto-connect`) deterministic; the same assertions take about 17 s.
+(`auto-connect`) deterministic; the same assertions take about 17 s. It also
+drives the Diag journal at the 200-event cap: the pane must expose the newest
+row, scroll back to the oldest, return to the newest, and copy exactly 200
+lines, not the pane's retained history.
+
+`journal.sh` is the short UI check that can run without the slow fixture: it
+opens Diag, proves the journal is a `TerminalView` with `TextView` rows and no
+`EditText`, taps a row without opening the keyboard, and compares copy-all's
+logged line count with the `run-as` file.
 
 ### The recorded tier and its fallback
 
@@ -357,6 +365,7 @@ tests/
   device/lib.sh                     # adb/UI/artifact/assert/state helpers
   device/status.sh                  # documented fields and port consistency
   device/diag.sh                    # journal format/order, both readers, force-stop
+  device/journal.sh                 # journal rows, no keyboard, copy-all
   device/redaction.sh               # canary passphrase, journal and prefs
   device/permissions.sh             # revoke/grant location with the app running
   device/recovery.sh                # force-stop, service and 5555 return
@@ -386,6 +395,9 @@ otherwise change the phone without a snapshot. Adding a suite is a file drop;
   in the dump and its centre tapped.
 - `ui_mark`, `stream_request`: the recorder's line protocol, used by the runner
   for suite and failure marks. A suite normally calls only the semantic helpers.
+- `ui_scroll_page`, `ui_scroll_to`, `ui_journal_swipe`, `assert_dump_absent`:
+  page and pane scrolling that stays off the terminal's own scrollback, and a
+  class-attribute check for the read-only pane in both tiers.
 - `artifact_failure`: the dump and screenshot written on a failure, and the
   recorder mark that the session turns into `frames/<check>.png`; the runner
   calls it for an assertion, an ERR abort and a suite that exits non-zero.

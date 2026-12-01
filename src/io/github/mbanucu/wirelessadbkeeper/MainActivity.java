@@ -64,14 +64,15 @@ public class MainActivity extends Activity {
 
     private LinearLayout statusBox;
     private TextView diagStatus;
-    private TextView diagJournal;
+    private View diagJournal;
+    private TextView diagJournalNote;
     private Switch verboseToggle;
     private TextView verboseNote;
     private CompoundButton.OnCheckedChangeListener verboseListener;
     private RadioGroup retentionGroup;
     private RadioGroup.OnCheckedChangeListener retentionListener;
     private TextView diagPreviousNote;
-    private TextView diagPrevious;
+    private View diagPrevious;
     private Button serviceButton;
     private Button localButton;
     private TextView networkSummary;
@@ -720,13 +721,31 @@ public class MainActivity extends Activity {
         updateRetentionUi();
 
         root.addView(sectionLabel("Recent events"));
-        diagJournal = monospace("");
-        root.addView(diagJournal, matchWrap());
+        // The journal is a read-only terminal pane: rows and their own
+        // scrollback instead of one selectable monospace block. JournalBridge
+        // names the Gradle-only implementation so build.sh keeps compiling.
+        diagJournal = JournalBridge.create(this);
+        root.addView(diagJournal, spaced(terminalPane(240), 6));
+        diagJournalNote = text("", 12, MUTED);
+        diagJournalNote.setLineSpacing(dp(2), 1f);
+        diagJournalNote.setLayoutParams(spaced(matchWrap(), 6));
+        diagJournalNote.setVisibility(View.GONE);
+        root.addView(diagJournalNote);
         TextView keep = text("Newest last. The file lives in device-protected storage, so a "
                 + "boot before the first unlock is recorded too.", 12, MUTED);
         keep.setLineSpacing(dp(2), 1f);
         keep.setLayoutParams(spaced(matchWrap(), 6));
         root.addView(keep);
+        action(root, "Copy journal",
+                "Copies the recent events exactly as the journal file stores them, with no "
+                        + "snapshot and no status fields. Long-press a row or use TalkBack's "
+                        + "selection actions to copy only part of it.",
+                false, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                copyJournal();
+            }
+        });
 
         root.addView(sectionLabel("Previous build"));
         diagPreviousNote = text("", 12, MUTED);
@@ -734,9 +753,9 @@ public class MainActivity extends Activity {
         diagPreviousNote.setLayoutParams(spaced(matchWrap(), 6));
         diagPreviousNote.setVisibility(View.GONE);
         root.addView(diagPreviousNote);
-        diagPrevious = monospace("");
+        diagPrevious = JournalBridge.create(this);
         diagPrevious.setVisibility(View.GONE);
-        root.addView(diagPrevious, matchWrap());
+        root.addView(diagPrevious, spaced(terminalPane(180), 6));
 
         root.addView(sectionLabel("Actions"));
         action(root, "Copy diagnostics",
@@ -767,7 +786,7 @@ public class MainActivity extends Activity {
         return scrollOf(root);
     }
 
-    /** A small selectable monospace block, for key=value output. */
+    /** A small selectable monospace block for the snapshot; the journal is a terminal pane. */
     private TextView monospace(String value) {
         TextView view = text(value, 12, TEXT);
         view.setTypeface(Typeface.MONOSPACE);
@@ -789,24 +808,60 @@ public class MainActivity extends Activity {
         }
         try {
             String journal = Diag.journal(this);
-            diagJournal.setText(journal.isEmpty()
+            JournalBridge.setText(diagJournal, journal);
+            boolean empty = journal.isEmpty();
+            diagJournalNote.setText(empty
                     ? "No events yet. The monitor writes here at boot and whenever a state changes."
-                    : journal);
+                    : "");
+            diagJournalNote.setVisibility(empty ? View.VISIBLE : View.GONE);
         } catch (Throwable t) {
-            diagJournal.setText("journal unavailable: " + t);
+            try {
+                JournalBridge.setText(diagJournal, "");
+            } catch (Throwable ignored) {
+                // The note below is the useful part of a broken pane.
+            }
+            diagJournalNote.setText("journal unavailable: " + t);
+            diagJournalNote.setVisibility(View.VISIBLE);
         }
         try {
             String marker = Diag.previousMarker(this);
             boolean hasPrevious = !marker.isEmpty();
             diagPreviousNote.setText(marker);
             diagPreviousNote.setVisibility(hasPrevious ? View.VISIBLE : View.GONE);
-            diagPrevious.setText(hasPrevious ? Diag.previousJournal(this) : "");
+            JournalBridge.setText(diagPrevious,
+                    hasPrevious ? Diag.previousJournal(this) : "");
             diagPrevious.setVisibility(hasPrevious ? View.VISIBLE : View.GONE);
         } catch (Throwable t) {
             diagPreviousNote.setText("previous build unavailable: " + t);
             diagPreviousNote.setVisibility(View.VISIBLE);
-            diagPrevious.setText("");
             diagPrevious.setVisibility(View.GONE);
+        }
+    }
+
+    /** Copy-all for the journal pane; selection copy stays inside the terminal. */
+    private void copyJournal() {
+        String journal;
+        try {
+            journal = Diag.journal(this);
+        } catch (Throwable t) {
+            toast("Could not read the journal: " + t);
+            return;
+        }
+        if (journal.isEmpty()) {
+            toast("No journal events to copy");
+            return;
+        }
+        try {
+            // Include lines written since the page was shown. The pane appends
+            // only the suffix, so a reader who scrolled up keeps their row.
+            JournalBridge.setText(diagJournal, journal);
+            if (JournalBridge.copyAll(diagJournal)) {
+                toast("Journal copied");
+            } else {
+                toast("Could not copy the journal");
+            }
+        } catch (Throwable t) {
+            toast("Could not copy the journal: " + t);
         }
     }
 
@@ -1124,6 +1179,12 @@ public class MainActivity extends Activity {
     private LinearLayout.LayoutParams matchWrap() {
         return new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    /** A fixed-height terminal pane; the view has no intrinsic height of its own. */
+    private LinearLayout.LayoutParams terminalPane(int heightDp) {
+        return new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(heightDp));
     }
 
     private LinearLayout.LayoutParams spaced(LinearLayout.LayoutParams lp, int topDp) {

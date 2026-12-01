@@ -473,6 +473,160 @@ ui_tap_until() {
     ui_wait_text "$want" "$ms"
 }
 
+# --------------------------------------------------------------- UI scrolling
+
+# The display in pixels. `wm size` returns an override line after the physical
+# one; the last match is the size the app actually sees.
+screen_size() {
+    local size= w=1080 h=2400 line
+    line=$(dev_adb shell wm size 2>/dev/null | tr -d '\r' \
+        | grep -E '[0-9]+x[0-9]+' | tail -n 1 || true)
+    if [ -n "$line" ]; then
+        size=$(printf '%s\n' "$line" \
+            | sed -n 's/.* \([0-9][0-9]*\)x\([0-9][0-9]*\)$/\1 \2/p')
+        if [ -n "$size" ]; then
+            w=${size% *}
+            h=${size#* }
+        fi
+    fi
+    printf '%s %s\n' "$w" "$h"
+}
+
+# The display density in dpi. Like `wm size`, an override line can follow the
+# physical one; the last number is the value the app sees.
+screen_density() {
+    local dpi=
+    dpi=$(dev_adb shell wm density 2>/dev/null | tr -d '\r' \
+        | sed -n 's/.* \([0-9][0-9]*\)$/\1/p' | tail -n 1 || true)
+    [ -n "$dpi" ] || dpi=480
+    printf '%s\n' "$dpi"
+}
+
+# One straight drag. With the recorder this is the accessibility service's
+# swipe; without it, the same gesture through `input swipe`.
+ui_swipe() {
+    local x1=$1 y1=$2 x2=$3 y2=$4 ms=${5:-300}
+    _last "swipe $x1 $y1 $x2 $y2 $ms"
+    if stream_is_active; then
+        ui_sequence "swipe $x1 $y1 $x2 $y2 $ms"
+        return $?
+    fi
+    dev_adb shell input swipe "$x1" "$y1" "$x2" "$y2" "$ms"
+}
+
+# A page scroll starts 12dp from the left edge: inside the page's 20dp gutter,
+# so it reaches the outer ScrollView and not a journal pane that fills the
+# content width. The drag is vertical, which the system's horizontal
+# back-gesture detector leaves to the app.
+ui_scroll_page() {
+    local direction=$1 h dpi x y1 y2
+    read -r _ h <<< "$(screen_size)"
+    dpi=$(screen_density)
+    x=$((dpi * 12 / 160))
+    [ "$x" -ge 4 ] || x=4
+    case $direction in
+        down)
+            y1=$((h * 70 / 100))
+            y2=$((h * 35 / 100))
+            ;;
+        up)
+            y1=$((h * 35 / 100))
+            y2=$((h * 70 / 100))
+            ;;
+        *)
+            return 2
+            ;;
+    esac
+    ui_swipe "$x" "$y1" "$x" "$y2" 350
+}
+
+# Scroll the page until the node matching `needle` is fully on screen. A
+# selector is a text or class fragment, never a coordinate; the drag stays in
+# the gutter so the journal's own scrollback is not touched.
+ui_scroll_to() {
+    local needle=$1 tries=${2:-14} i=0 node bounds x1 y1 x2 y2 h bottom
+    read -r _ h <<< "$(screen_size)"
+    # Keep the target above the navigation bar: `wm size` is the display, and a
+    # node at its very bottom can be behind the bar and not tappable.
+    bottom=$((h - h / 10))
+    while [ "$i" -lt "$tries" ]; do
+        node=$(ui_find "$needle" 2>/dev/null || true)
+        if [ -n "$node" ]; then
+            bounds=$(_ui_bounds "$node")
+            if [ -n "$bounds" ]; then
+                read -r x1 y1 x2 y2 <<< "$bounds"
+                # A node the dump reports without a real rectangle is not on
+                # screen yet; keep scrolling instead of treating [0,0] as
+                # visible.
+                if [ "$x2" -gt "$x1" ] && [ "$y2" -gt "$y1" ]; then
+                    if [ "$y1" -ge 0 ] && [ "$y2" -le "$bottom" ]; then
+                        return 0
+                    fi
+                    if [ "$y1" -lt 0 ]; then
+                        ui_scroll_page up
+                    else
+                        ui_scroll_page down
+                    fi
+                else
+                    ui_scroll_page down
+                fi
+            else
+                ui_scroll_page down
+            fi
+        else
+            ui_scroll_page down
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+    return 1
+}
+
+# The bounds in a uiautomator node line: x1 y1 x2 y2.
+_ui_bounds() {
+    printf '%s\n' "$1" \
+        | sed -n 's/.*bounds="\[\([-0-9]*\),\([-0-9]*\)\]\[\([-0-9]*\),\([-0-9]*\)\]".*/\1 \2 \3 \4/p' \
+        | head -n 1
+}
+
+# A drag inside the journal pane. `down` moves the finger towards the bottom,
+# which walks back into the history; `up` returns towards the live output.
+# The current journal is the first terminal pane in the hierarchy; the previous
+# build, when one is kept, comes after it. Pick the first pane with a real
+# rectangle that is at least partly on screen, so a [0,0] match cannot win.
+ui_journal_swipe() {
+    local direction=$1 h xml node bounds x1 y1 x2 y2 x y1p y2p
+    read -r _ h <<< "$(screen_size)"
+    xml=$(ui_dump) || return 1
+    while IFS= read -r node; do
+        bounds=$(_ui_bounds "$node")
+        [ -n "$bounds" ] || continue
+        read -r x1 y1 x2 y2 <<< "$bounds"
+        [ "$x2" -gt "$x1" ] && [ "$y2" -gt "$y1" ] || continue
+        [ "$y2" -gt 0 ] && [ "$y1" -lt "$h" ] || continue
+        [ "$y1" -ge 0 ] || y1=0
+        [ "$y2" -le "$h" ] || y2=$((h - 1))
+        x=$(((x1 + x2) / 2))
+        case $direction in
+            down)
+                y1p=$((y1 + (y2 - y1) * 20 / 100))
+                y2p=$((y1 + (y2 - y1) * 80 / 100))
+                ;;
+            up)
+                y1p=$((y1 + (y2 - y1) * 80 / 100))
+                y2p=$((y1 + (y2 - y1) * 20 / 100))
+                ;;
+            *)
+                return 2
+                ;;
+        esac
+        ui_swipe "$x" "$y1p" "$x" "$y2p" 400
+        return $?
+    done <<< "$(printf '%s' "$xml" | ui_nodes \
+        | grep -F -- 'class="io.github.mbanucu.terminal.TerminalView"' || true)"
+    return 1
+}
+
 # Wait for exact text, bounded. With the recorder this is the sequence `wait`;
 # tier 1 polls the dump, which is the only clock a bare adb shell has.
 ui_wait_text() {
@@ -538,6 +692,23 @@ assert_ui_absent() {
     found=$(printf '%s' "$xml" | ui_nodes | grep -F -- "$needle" || true)
     if [ -n "$found" ]; then
         _assert_fail "$what" "the UI does not contain <$needle>" "$(printf '%s' "$xml" | ui_text)"
+    else
+        ok_line "$what"
+    fi
+}
+
+# A node-attribute check (a class name, for example), not a text selector. The
+# screenstream `expect` grammar only takes text/desc, so this reads the same
+# uiautomator tree in both tiers.
+assert_dump_absent() {
+    local what=$1 needle=$2 xml found
+    if ! xml=$(ui_dump); then
+        _assert_fail "$what" "a uiautomator dump" "uiautomator dump failed"
+    fi
+    found=$(printf '%s' "$xml" | ui_nodes | grep -F -- "$needle" || true)
+    if [ -n "$found" ]; then
+        _assert_fail "$what" "no node contains <$needle>" \
+            "$(printf '%s' "$xml" | ui_text)"
     else
         ok_line "$what"
     fi

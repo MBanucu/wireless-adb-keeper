@@ -1,7 +1,9 @@
 // The Gradle view of this app. Gradle is the canonical build: it adds
-// src-pairing, src-autostart, libadb-android and blackview-autostart to the
-// same src/ and the same root AndroidManifest.xml. build.sh remains the
-// dependency-free bootstrap for a phone with no network and no Gradle.
+// src-pairing + libadb-android, src-autostart + blackview-autostart,
+// src-control + android-control-surface and src-journal +
+// android-accessible-terminal to the same src/ and the same root
+// AndroidManifest.xml. build.sh remains the dependency-free bootstrap for a
+// phone with no network and no Gradle.
 // docs/termux-build.md records the contract between them.
 //
 // The sources and the manifest stay where they are. The root AndroidManifest.xml
@@ -346,6 +348,9 @@ abstract class CheckDependencyPolicy : DefaultTask() {
     abstract val androidControlSurfaceVersion: Property<String>
 
     @get:Input
+    abstract val androidAccessibleTerminalVersion: Property<String>
+
+    @get:Input
     abstract val termuxResultVersion: Property<String>
 
     @get:Input
@@ -382,6 +387,8 @@ abstract class CheckDependencyPolicy : DefaultTask() {
                 blackviewAutostartVersion.get()) to "aar",
             Triple("io.github.mbanucu", "android-control-surface",
                 androidControlSurfaceVersion.get()) to "aar",
+            Triple("io.github.mbanucu", "android-accessible-terminal",
+                androidAccessibleTerminalVersion.get()) to "aar",
             Triple("io.github.mbanucu", "termux-result",
                 termuxResultVersion.get()) to "jar",
             Triple("io.github.mbanucu", "termux-run-command",
@@ -406,6 +413,7 @@ abstract class CheckDependencyPolicy : DefaultTask() {
             "dependency policy: libadb-android ${libadbVersion.get()}, " +
                 "blackview-autostart ${blackviewAutostartVersion.get()}, " +
                 "android-control-surface ${androidControlSurfaceVersion.get()}, " +
+                "android-accessible-terminal ${androidAccessibleTerminalVersion.get()}, " +
                 "termux-result ${termuxResultVersion.get()} and " +
                 "termux-run-command ${termuxRunCommandVersion.get()} " +
                 "have verification checksums"
@@ -448,6 +456,7 @@ val checkDependencyPolicy = tasks.register<CheckDependencyPolicy>("checkDependen
     libadbVersion.set(libs.versions.libadb)
     blackviewAutostartVersion.set(libs.versions.blackview.autostart)
     androidControlSurfaceVersion.set(libs.versions.android.control.surface)
+    androidAccessibleTerminalVersion.set(libs.versions.android.accessible.terminal)
     termuxResultVersion.set(libs.versions.termux.result)
     termuxRunCommandVersion.set(libs.versions.termux.run.command)
     generatingMetadata.set(gradle.startParameter.writeDependencyVerifications.isNotEmpty())
@@ -471,11 +480,13 @@ android {
     sourceSets["main"].apply {
         manifest.srcFile(stagedManifest)
         // `src-pairing` needs libadb-android, `src-autostart` needs
-        // blackview-autostart and `src-control` needs android-control-surface.
-        // None is part of the dependency-free build.sh APK; they only join the
-        // Gradle sources. `src/` keeps the always-compiled bridge and the
-        // bootstrap's honest not-built provider/receiver.
-        java.directories.addAll(listOf("src", "src-pairing", "src-autostart", "src-control"))
+        // blackview-autostart, `src-control` needs android-control-surface and
+        // `src-journal` needs android-accessible-terminal. None is part of the
+        // dependency-free build.sh APK; they only join the Gradle sources.
+        // `src/` keeps the always-compiled bridges and the bootstrap's honest
+        // not-built provider/receiver plus JournalBridge's text fallback.
+        java.directories.addAll(listOf("src", "src-pairing", "src-autostart", "src-control",
+                "src-journal"))
     }
 
     compileOptions {
@@ -503,8 +514,10 @@ android {
 // Pairing (SPAKE2 + TLS) is the one thing not worth re-implementing, and
 // blackview-autostart owns the DokeOS screen walk. Both are Gradle-only: they
 // are confined to src-pairing/ and src-autostart/ and never reach build.sh,
-// whose APK keeps the Termux path and needs no dependency step. The coordinates
-// and versions live in gradle/libs.versions.toml.
+// whose APK keeps the Termux path and needs no dependency step. The journal
+// terminal is the same shape: src-journal/ is Gradle-only and src/ keeps the
+// reflection bridge with a plain fallback. The coordinates and versions live in
+// gradle/libs.versions.toml.
 dependencies {
     implementation(libs.libadb.android)
     // Only used to allow libadb's Conscrypt TLS exporter on Android 9+.
@@ -521,6 +534,11 @@ dependencies {
     // dependencies and classes.jar has no kotlin.* classes, so unlike
     // blackview-autostart it needs no exclusion.
     implementation(libs.android.control.surface)
+    // The read-only terminal view for the Diag journal panes. 0.3.0's POM and
+    // Gradle module declare no runtime dependencies; it is GPL-3.0-or-later,
+    // matching this app's LICENSE. Gradle-only: build.sh uses JournalBridge's
+    // fallback instead of resolving it.
+    implementation(libs.android.accessible.terminal)
     // Termux's RUN_COMMAND extras, PendingIntent and result bundle. Unlike the
     // control surface these are also used by build.sh, which compiles src/
     // against the byte-identical vendored pin under third_party/termux-libs;

@@ -40,6 +40,13 @@ blackview-autostart = "0.2.0"
 # compiles src/ without dependency resolution and ships an honest stub.
 android-control-surface = "0.4.0"
 
+# The read-only terminal view behind the Diagnostics journal panes: rows as
+# accessibility nodes, history, selection and copy, no prompt or keyboard in
+# read-only mode. Published on Maven Central (GPL-3.0-or-later, like this app);
+# the exact version and the SHA-256 in gradle/verification-metadata.xml are the
+# pin. Gradle-only: build.sh compiles src/ and uses JournalBridge's fallback.
+android-accessible-terminal = "0.3.0"
+
 # The Termux RUN_COMMAND intent/result library, also published on Maven Central.
 # Gradle resolves both modules; build.sh runs the same code from the pinned,
 # byte-identical copies under third_party/termux-libs (see docs/build.md).
@@ -60,6 +67,10 @@ blackview-autostart = { module = "io.github.mbanucu:blackview-autostart", versio
 # The control surface's gate, token, reply and extras code. Gradle-only, like
 # blackview-autostart: build.sh compiles src/ and answers with a not-built error.
 android-control-surface = { module = "io.github.mbanucu:android-control-surface", version.ref = "android-control-surface" }
+
+# The Diag journal's read-only terminal view. Gradle-only, like the control
+# surface: build.sh compiles src/ and uses the dependency-free fallback.
+android-accessible-terminal = { module = "io.github.mbanucu:android-accessible-terminal", version.ref = "android-accessible-terminal" }
 
 # Termux's RUN_COMMAND contract/parser and its Android intent/service adapter.
 # Unlike the control surface these are not Gradle-only: build.sh compiles the

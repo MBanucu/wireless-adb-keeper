@@ -15,8 +15,11 @@ not only in `logcat`.
   `oem.autostart` boot gate, unlock state, mode, service, wireless flag, port
   5555, the last `pin_result` and `wifi_result`, the `perm.*` permission audit,
   key and certificate presence, journal size) above the recent events, with
-  **Copy diagnostics** and **Refresh**. The audit lists every capability with
-  granted/not granted and the exact command that fixes it, so a revoked
+  **Copy journal**, **Copy diagnostics** and **Refresh**. The recent events and
+  the kept previous build render in read-only terminal panes: newest last,
+  their own scrollback, one accessibility row per terminal row, no prompt node
+  and no keyboard. The audit lists every capability with granted/not granted
+  and the exact command that fixes it, so a revoked
   `WRITE_SECURE_SETTINGS` is visible before anything is pressed.
 - **From adb** (and therefore from a script):
 
@@ -220,6 +223,79 @@ report can go straight into a GitHub issue without a laptop. The block is, in
 order: the `key=value` snapshot, `-- journal (oldest first) --`, and, when one
 is kept, `-- previous build ... --` with that file's lines. Nothing else is
 added, so the text in the issue is the text the page shows.
+
+**Copy journal** copies only the current `events.log` content, line for line,
+with no snapshot and no status fields. The previous build stays a separate
+pane; it is not included. A long-press on a row, or TalkBack's selection
+actions on the pane, copies just the selected range and leaves copy-all alone.
+
+## The read-only journal panes
+
+The canonical Gradle APK renders the current journal and the kept previous
+build with `io.github.mbanucu:android-accessible-terminal:0.3.0` in `src-journal/`.
+The view is created by `JournalBridge`, which names the Gradle-only class
+reflectively so `build.sh` still compiles `src/` alone. The dependency-free
+bootstrap keeps the same journal data but falls back to a plain scrollable text
+block.
+
+The pane behavior is deliberate:
+
+- **Read-only.** `setReadOnly(true)` removes the prompt node, the IME, keys and
+  paste. The accessibility tree exposes the visible rows as
+  `android.widget.TextView` nodes; there is no `android.widget.EditText` row and
+  no `ACTION_SET_TEXT`.
+- **Newest last, follow the bottom.** New events append at the bottom and stay
+  in view while the reader is at the bottom. A swipe down inside the pane moves
+  into the history and pauses following; a refresh then appends only the new
+  lines, so the reader keeps their row. A swipe back to the bottom resumes the
+  live output.
+- **Selection and copy.** Long-press selects a word/row and shows the handles;
+  TalkBack's "Select word at cursor", row selection, copy and clear actions are
+  on the pane. Copy-all uses the journal text the pane was loaded from, so it
+  returns exactly the 200-event file even when the terminal still retains an
+  older row that the ring has trimmed.
+- **The source is unchanged.** `Diag.journal()`, `Diag.previousJournal()` and
+  the `events.log`/`events.previous.log` files are still the store. The pane
+  only displays the string; `tests/device/diag.sh` keeps reading the file with
+  `run-as`.
+
+### XPLORE 2 runbook
+
+Use the canonical debug APK (the device suites need `run-as`); `build.sh` only
+proves the dependency-free fallback. The 200-event fixture is `cap.sh`, which
+flaps the mode 210 times and restores the previous mode.
+
+```bash
+tools/termux-build.sh
+PHONE_SERIAL=... ./scripts/install.sh
+bash tests/device.sh --only journal      # rows, no keyboard, copy-all count
+bash tests/device.sh --slow --only cap   # 200 rows, scrollback, copy-all = 200
+```
+
+On the phone, with the debug APK installed:
+
+1. Open the **Diag** tab and scroll to **Recent events**. The pane shows the
+   journal oldest first, newest at the bottom, with no keyboard when tapped.
+2. Run `adb shell uiautomator dump /sdcard/wak-journal.xml` and
+   `adb exec-out cat /sdcard/wak-journal.xml | sed 's/>/>\n/g' |
+   grep 'class="android.widget.TextView"'`. Expected row nodes look like
+   `text="2026-12-01T12:34:56Z 123s info svc.mode auto-connect: ..."`; there is
+   no `class="android.widget.EditText"` node for the pane. A long journal line
+   can wrap into several row nodes; the row text is the wrapped fragment, not a
+   single flat block.
+3. With the 200-event fixture, swipe down inside the pane. The oldest event is
+   reachable after a few swipes; swipe up to return to the newest. The outer
+   page still scrolls when the drag starts in its left gutter, not on the pane.
+4. Tap **Copy journal**, then paste into a note or a text field. The pasted
+   text must be exactly `adb shell run-as io.github.mbanucu.wirelessadbkeeper
+   cat /data/user_de/0/io.github.mbanucu.wirelessadbkeeper/files/diagnostics/events.log`
+   (oldest first, no snapshot, no previous build, no trailing blank line).
+5. Long-press a row and use the selection toolbar's **Copy**: only the selected
+   text is copied. TalkBack reads each row and offers the same selection
+   actions; no keyboard appears in read-only mode.
+6. The **Previous build** label still separates the kept old journal, which has
+   its own pane when a previous file exists; a fresh install correctly shows no
+   previous pane.
 
 ## Journal length and rotation
 
