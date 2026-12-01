@@ -273,7 +273,7 @@ phone with `bash tests/device.sh`; `--slow` adds `cap`, `--allow-reboot` opts
 into the reboot check, and `DEVICE_WIFI_PASSPHRASE` opts into `wifi`.
 
 Both tiers use `phone-tools`: `phone-prepare --json --stay-on` before a run and
-`--restore` on the way out. L3a pins `phone-tools==0.1.3` and supplies a dummy
+`--restore` on the way out. L3a pins `phone-tools==0.1.4` and supplies a dummy
 `PHONE_PIN`; a fresh AVD's keyguard is already dismissible, so the PIN is not
 typed while it is dismissed.
 
