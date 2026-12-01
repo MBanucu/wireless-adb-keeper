@@ -38,6 +38,7 @@ say which is which:
 | `scripts-layout-test.sh` | Every moved runtime script exists and is executable; every root shim is deprecated and reaches its target; no shell file or doc calls a root path as an entry point | host |
 | `build-tooling-test.sh` | The wrapper hash guard and the Termux wrapper's environment handling; no SDK, Gradle or network | host · `./gradlew probeBuildTooling` |
 | `device-tooling-test.sh` | `tests/device.sh` and `tests/device/lib.sh` with a stateful fake adb, a fake screenstream session, selector actions and fake artifacts | host |
+| `emulator-tooling-test.sh` | `tests/emulator.sh` with a fake adb and fake runner: no emulator is exit 3, a failed install is non-zero, the deterministic subset is selected and a pending snapshot is restored | host |
 | `pair-local-test.sh` | `scripts/pair-local.sh` with a fake adb and a fake mDNS helper | host |
 | `preunlock-connect-test.sh` | `preunlock-connect.sh` without a phone, a reboot or a network | host |
 | `reboot-verdict-test.sh` | `reboot-verdict.sh` against a snapshot and journal fixture | host |
@@ -130,12 +131,14 @@ wrapper files, lint reported nothing fatal, and the debug APK assembled. It does
 suite can reach the real adbd, a `Context`, notifications, the activity or the
 network. Those are the manual device checks below.
 
-The device suite is never in CI, by design. CI is a container with no phone, no
-adbd on `127.0.0.1:5555` and no Termux `RUN_COMMAND` delivery, so a device job
-would only test a mock and call it green. Device behaviour is verified by hand:
-`./gradlew probeAdb` against a running adbd (plus `-PadbTcpip=true` for the
-re-pin path), and a device suite such as `tests/device.sh` is run manually on the
-phone. Neither is part of `probe`, and neither belongs in this workflow.
+The full device suite is never in the pull-request workflow: CI is a container
+with no phone, no adbd on `127.0.0.1:5555` and no Termux `RUN_COMMAND` delivery.
+The deterministic half runs after a merge on a hosted emulator (L3a, below);
+the wireless, mDNS, pairing and vendor half stays a manual/self-hosted phone
+run (L3b). `./gradlew probeAdb` against a running adbd (plus
+`-PadbTcpip=true` for the re-pin path) and a full `tests/device.sh` run on the
+phone are both L3b. Neither is part of `probe`, and neither belongs in the
+pull-request workflow.
 
 ## Discovery tooling (#68)
 
@@ -225,7 +228,50 @@ the pre-migration shape on a plain JVM.
 `tests/device.sh` drives the installed app through `scripts/keeper.sh` on the phone:
 the Status page, the journal, redaction, permissions, recovery after a
 force-stop, error replies, the 200-event ring, and a timed adb reachability
-check. It is deliberately not in CI. A missing phone is a skip, never a pass.
+check. A missing phone is a skip, never a pass.
+
+### L3a and L3b
+
+The device checks run at two levels; neither is a substitute for the other.
+
+| tier | target | trigger | suites |
+| --- | --- | --- | --- |
+| L3a | disposable API 35 `google_apis` x86_64 AVD, `pixel_6` profile (1080×2400, 420 dpi) | `push` to `main` and `workflow_dispatch` in `.github/workflows/emulator-e2e.yml` | `status`, `diag`, `redaction`, `recovery`, `errors`; `cap` only with `--slow` |
+| L3b | the Blackview XPLORE 2 | manual/self-hosted `bash tests/device.sh` | every suite the phone can run; `wifi`, `cap` and the reboot are opt-in |
+
+L3a is `tests/emulator.sh`. It is deliberately a wrapper, not a second
+harness: it requires exactly one online `emulator-*` serial (or an explicit
+`--serial`/`EMULATOR_SERIAL`), installs the debuggable Gradle APK, grants the
+three usable permissions, starts the monitor service, exposes 5555 inside the
+guest with `adb reverse tcp:5555 tcp:5555`, and invokes `tests/device.sh
+--no-record --only ...` with `DEVICE_STATE=tests/out/emulator-state`. The
+runner's snapshot/restore trap, `zz-test-*` cleanup and exit codes are
+unchanged. A missing emulator or a non-emulator serial is exit 3, never a pass;
+a failed install is exit 1; a restore that still leaves a snapshot is exit 1.
+The workflow runs `.github/scripts/emulator-e2e.sh` as its one `script:` line:
+`android-emulator-runner` executes each line separately with `sh -c`, so that
+file owns the logcat capture, the exit code and the evidence collection.
+
+A fresh AVD has no Termux and no paired adb key, so L3a does not test the pin
+path. The reverse listener is an independent 5555 listener for the port
+assertions, not the app's `tcpip:5555` request. L3a also does not run
+screenstream (it uses `--no-record`), `cap` by default, the `permissions`
+suite (the runner supports it, but this subset is the five above), `wifi`,
+`reach`, `journal`, the mDNS/moved-port checks, `svc wifi`, Termux
+`RUN_COMMAND`, the DokeOS autostart row, the reboot/`LOCKED_BOOT_COMPLETED`
+path, or the non-shell provider uid check. The AVD's keyguard is the stock
+swipe keyguard, not the phone's secure unlock.
+
+L3b is the exact-device gate: the real Wi-Fi radio and suggestion status codes,
+mDNS discovery and moved ADB ports, `svc wifi`, the real `adb tcpip`/paired-key
+pin path, Termux delivery, DokeOS, reboot, and the non-shell uid. Run it on the
+phone with `bash tests/device.sh`; `--slow` adds `cap`, `--allow-reboot` opts
+into the reboot check, and `DEVICE_WIFI_PASSPHRASE` opts into `wifi`.
+
+Both tiers use `phone-tools`: `phone-prepare --json --stay-on` before a run and
+`--restore` on the way out. L3a pins `phone-tools==0.1.3` and supplies a dummy
+`PHONE_PIN`; a fresh AVD's keyguard is already dismissible, so the PIN is not
+typed while it is dismissed.
 
 ```bash
 bash tests/device.sh                 # every suite except the slow one, recorded
@@ -240,6 +286,11 @@ bash tests/device.sh --slow          # add cap.sh (210 mode changes, in parallel
 bash tests/device.sh --allow-reboot  # opt in to the #39 reboot in recovery.sh
 DEVICE_WIFI_SSID=WP22 DEVICE_WIFI_PASSPHRASE=... \
     bash tests/device.sh --only wifi # opt-in real-network check
+
+bash tests/emulator.sh --apk build-gradle/outputs/apk/debug/*-debug.apk
+                                     # L3a: status, diag, redaction, recovery, errors
+bash tests/emulator.sh --apk ... --slow
+                                     # L3a plus cap
 ```
 
 The flags follow `android-accessible-terminal/samples/e2e.sh`: `--list`,
@@ -327,9 +378,10 @@ Requirements for tier 1 (and for the recorded tier's non-UI checks):
   installed. Unlocking is the preflight's job, not the runner's: `phone-tools`
   (tier 1's only extra command) is on `PATH` next to `adb`, and the PIN comes
   from `$PHONE_SECRETS`.
-- Termux with the `RUN_COMMAND` grant is needed by the pin/connect checks, as
-  on a normal install. Use `--serial` (or `PHONE_SERIAL`) when more than one adb
-  target is attached.
+- On the phone (L3b), Termux with the `RUN_COMMAND` grant is needed by the
+  pin/connect checks, as on a normal install. Use `--serial` (or
+  `PHONE_SERIAL`) when more than one adb target is attached. L3a has no Termux;
+  its reverse listener is not a pin, so it does not run those checks.
 
 Exit codes, one convention across the device suites:
 
@@ -347,10 +399,12 @@ from `freebuff-native-termux`, which uses 77 for a skip.
 
 ### What green proves
 
-A green device run means every selected check executed on the real phone, the
+A green L3b run means every selected check executed on the real phone, the
 semantic checks saw the text they name, and the snapshot was restored and
-verified. On the recorded tier it also means the run left a playable MP4 and a
-`run.json` whose marks place each suite and failure on its clock. The
+verified. A green L3a run means the deterministic subset executed on the fresh
+API 35 AVD and its snapshot was restored; it does not prove the phone-only
+items listed above. On the recorded tier it also means the run left a playable
+MP4 and a `run.json` whose marks place each suite and failure on its clock. The
 `uiautomator` fallback and the screenstream protocol are exercised without a
 device by `tools/device-tooling-test.sh` (a fake dump, a fake session and a
 fake adb). The Diag and Network pages still have no semantic check of their own;
@@ -362,6 +416,7 @@ cannot run on this phone, which is both the host and the target.
 ```
 tests/
   device.sh                         # discovery, flags, snapshot, trap, timing
+  emulator.sh                       # L3a: select AVD, install APK, expose 5555, wrap device.sh
   device/lib.sh                     # adb/UI/artifact/assert/state helpers
   device/status.sh                  # documented fields and port consistency
   device/diag.sh                    # journal format/order, both readers, force-stop
@@ -374,7 +429,9 @@ tests/
   device/cap.sh                     # slow: the 200-event ring
   device/screenstream_session.py    # one recording run, driven over stdin/stdout
 tools/device-tooling-test.sh        # fake adb/session/connect, no device
+tools/emulator-tooling-test.sh      # L3a wrapper fail-closed paths, no AVD
 tests/out/device-state/             # saved state, only while a run needs it
+tests/out/emulator-state/           # L3a saved state, only while a run needs it
 tests/out/device/<run>/             # failures, dumps, screenshots, screenstream/
 ```
 

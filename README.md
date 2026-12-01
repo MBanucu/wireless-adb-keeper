@@ -91,6 +91,35 @@ each execs the file under `scripts/`, so an un-migrated Termux checkout and
 caller to `scripts/<name>`; the shims are removed in the release after next.
 `build.sh` stays at the root because it is the dependency-free bootstrap.
 
+## Tests: L3a emulator and L3b phone
+
+The device work has two targets, and neither pretends to be the other:
+
+- **L3a: hosted emulator (post-merge, deterministic).** After every merge to
+  `main`, [`.github/workflows/emulator-e2e.yml`](.github/workflows/emulator-e2e.yml)
+  builds the debuggable Gradle APK, boots a fresh API 35 `google_apis` x86_64
+  AVD on `ubuntu-24.04`, and runs `status`, `diag`, `redaction`, `recovery` and
+  `errors` through [`tests/emulator.sh`](tests/emulator.sh). The AVD uses the
+  `pixel_6` profile (1080×2400, 420 dpi): a phone-shaped display that keeps the
+  status and journal layouts meaningful. `cap` stays behind `--slow`. The
+  wrapper is a thin door in front of [`tests/device.sh`](tests/device.sh), so
+  the same snapshot/restore trap, `zz-test-*` profiles and exit codes apply.
+  A hosted AVD has no Termux and no paired phone key, so the wrapper starts the
+  monitor and opens 5555 inside the guest with `adb reverse` for the port
+  assertions; the pin path itself is not tested there. It runs with
+  `--no-record`, leaves `cap` behind `--slow`, and does not run the `wifi`,
+  `reach`, `permissions` or `journal` suites, screenstream, mDNS or vendor
+  checks.
+- **L3b: the Blackview XPLORE 2 (manual/self-hosted, exact device).** The full
+  `bash tests/device.sh` run is still the phone gate. It owns everything L3a
+  cannot: the real Wi-Fi radio and suggestion status codes, mDNS discovery and
+  moved ADB ports, `svc wifi`, the real `adb tcpip`/paired-key pin path,
+  Termux's `RUN_COMMAND` delivery, the DokeOS autostart row, the opt-in reboot
+  and `LOCKED_BOOT_COMPLETED` proxy, and the non-shell provider uid check.
+
+A missing emulator is exit 3, never a pass; a failed install fails the job.
+`tests/README.md` has the suite table and the full coverage boundary.
+
 ## Documentation
 
 The README stays a front page. Everything else is one click away:

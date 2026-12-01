@@ -217,6 +217,7 @@ app's `android.jar`, so neither needs a hand-written `javac` line:
 ./gradlew verifyVendoredTermux # the vendored bytes against the resolved artifacts
 ./gradlew probeScripts # the scripts and tests/device.sh with a fake adb
 ./gradlew probeDeviceTooling # tests/device.sh: flags, recording, artifacts, restore
+./gradlew probeEmulatorTooling # tests/emulator.sh: no emulator, install failure, restore
 ./gradlew probeBuildTooling # wrapper hash guard and the Termux script's env handling
 ./gradlew probeAdb    # AdbProbe: needs a phone with adbd on 127.0.0.1:5555
 ./gradlew probeAdb -PadbKey=$HOME/.android/adbkey -PadbPort=5555 -PadbPinPort=5555
@@ -229,9 +230,13 @@ the default records the whole run with screenstream (`--no-record` opts out, and
 `--list` needs no device).
 The run starts with `phone-prepare --json --stay-on` from the sibling
 `phone-tools` (`pip install phone-tools`) and restores stay-on on the way out;
-the opt-in reboot uses `phone-reboot --yes --unlock`. The device run itself is
-not part of CI; its device-free contracts (flags, recording, artifacts,
-restore, the preflight) are checked by `probeDeviceTooling`. See
+the opt-in reboot uses `phone-reboot --yes --unlock`. The full phone run is L3b,
+not part of the pull-request workflow. The deterministic subset is L3a:
+`.github/workflows/emulator-e2e.yml` runs `tests/emulator.sh` on a fresh API 35
+AVD after a merge to `main`, and `tests/emulator.sh` wraps this same runner.
+Both tiers' device-free contracts (flags, recording, artifacts, restore, the
+preflight, and the emulator wrapper's fail-closed paths) are checked by
+`probeDeviceTooling` and `probeEmulatorTooling`. See
 [`tests/README.md`](../tests/README.md#the-device-suite).
 
 `probe` runs only what can run without a phone; `test` and `check` depend on it.

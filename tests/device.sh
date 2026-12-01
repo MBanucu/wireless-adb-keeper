@@ -1,7 +1,8 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Run the on-phone suites over scripts/keeper.sh, with a state snapshot and a restore
-# trap. This is deliberately not part of CI: it needs an installed debug build
-# and a phone with wireless debugging already working.
+# trap. This is the L3b phone runner: it needs an installed debug build and a
+# phone with wireless debugging already working. The deterministic half can run
+# on a hosted emulator through tests/emulator.sh (L3a), which calls this file.
 #
 #   bash tests/device.sh                 # every suite, recorded with screenstream
 #   bash tests/device.sh --only diag     # one suite, or --only diag,status
@@ -76,8 +77,9 @@ STREAM_REPLY=
 usage() {
     cat <<'USAGE'
 Run the on-phone suites over scripts/keeper.sh, with a state snapshot and a restore
-trap. This needs an installed debug build and a phone with wireless debugging
-already working; it is deliberately not part of CI.
+trap. This is the L3b phone runner: it needs an installed debug build and a
+phone with wireless debugging already working. tests/emulator.sh runs the
+deterministic subset on a hosted emulator (L3a).
 
   bash tests/device.sh                 # everything except slow suites, recorded
   bash tests/device.sh --only diag     # one suite, or --only diag,status

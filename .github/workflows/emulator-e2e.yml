@@ -1,0 +1,104 @@
+name: emulator-e2e
+
+# L3a: the deterministic device suites on a disposable hosted emulator after a
+# merge to main. The phone-only L3b checks stay in tests/device.sh; this job
+# never touches a Wi-Fi radio, mDNS, Termux, a vendor autostart list or a
+# reboot. It is deliberately not a pull_request job: the issue is the
+# post-merge gate, and the AVD cost is paid once per merge.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    name: API 35 emulator (L3a deterministic suites)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      # The ubuntu image ships the SDK and cmdline-tools, as in build.yml.
+      - name: Install the compileSdk platform and build tools
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "no sdkmanager under $SDK/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;36.0.0"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      # phone-prepare is the one preflight tests/device.sh calls. The emulator
+      # boots to a swipe keyguard; a dummy PHONE_PIN satisfies phone-tools' PIN
+      # resolution and is never typed while the keyguard is already dismissed.
+      - name: Install phone-tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/phone-tools"
+          "$RUNNER_TEMP/phone-tools/bin/pip" install --disable-pip-version-check "phone-tools==0.1.3"
+          echo "$RUNNER_TEMP/phone-tools/bin" >> "$GITHUB_PATH"
+
+      # The suites need the debuggable Gradle APK for run-as, not build.sh's.
+      - name: Build the debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      # pixel_6 is 1080x2400 at 420 dpi: a real phone display shape, not a
+      # tablet. The status suite taps text selectors and the journal pane needs
+      # a phone-sized layout; the 1440x3200/560 dpi profile is larger and slower
+      # without adding coverage. google_apis (not playstore) is used because the
+      # wrapper needs adb root-free shell access and run-as.
+      - name: Run the deterministic suites on API 35
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PHONE_PIN: "0000"
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: wak-api35
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -no-audio
+            -no-boot-anim -camera-back none -camera-front none
+          # One command: the action runs every line of `script:` in its own
+          # `sh -c`, so the multi-line part (logcat, exit code, evidence)
+          # lives in this file instead.
+          script: |
+            bash .github/scripts/emulator-e2e.sh
+
+      # A red run must explain itself without a rerun. run.log holds the suite
+      # lines; logcat, the journal and the provider replies are the evidence a
+      # runner failure usually needs.
+      - name: Upload the failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-e2e-failure
+          path: |
+            tests/out/emulator/**
+            tests/out/emulator-state/**
+            tests/out/device/**
+          if-no-files-found: warn
