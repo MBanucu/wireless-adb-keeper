@@ -15,8 +15,10 @@
 #
 # A hosted AVD has no Termux and no paired adb key, so it cannot pin 5555 the
 # way the phone does. The wrapper exposes 5555 inside the guest with
-# `adb reverse tcp:5555 tcp:5555`; the suites can then assert that the provider
-# agrees with an independent listener. The pin path itself remains L3b.
+# `adb reverse tcp:5555 tcp:15555`; the suites can then assert that the provider
+# agrees with an independent listener. The host side cannot be 5555: the
+# emulator's adb transport already owns that port on the runner. The pin path
+# itself remains L3b.
 #
 # Exit codes follow tests/device.sh: 0 all selected checks passed; 1 install,
 # setup or a suite/restore failed; 2 usage; 3 blocked (no adb, no emulator, an
@@ -38,6 +40,9 @@ serial=${EMULATOR_SERIAL:-}
 state=${EMULATOR_STATE:-$root/tests/out/emulator-state}
 pkg=${EMULATOR_PACKAGE:-io.github.mbanucu.wirelessadbkeeper}
 reverse_port=5555
+# The guest keeps 5555 because that is the port the app and suites assert. The
+# host side must avoid 5555: emulator-5554's adb transport listens there.
+reverse_host_port=15555
 slow=0
 quiet=0
 reverse_set=0
@@ -282,8 +287,9 @@ prepare_port() {
     # idempotent, while a real listener owned by something else still fails the
     # add below and stops the run instead of pretending the port is the app's.
     "$adb" -s "$serial" reverse --remove "tcp:$reverse_port" >/dev/null 2>&1 || true
-    if ! out=$("$adb" -s "$serial" reverse "tcp:$reverse_port" "tcp:$reverse_port" 2>&1); then
-        echo "cannot run: adb reverse tcp:$reverse_port failed: $out" >&2
+    if ! out=$("$adb" -s "$serial" reverse \
+            "tcp:$reverse_port" "tcp:$reverse_host_port" 2>&1); then
+        echo "cannot run: adb reverse tcp:$reverse_port to host tcp:$reverse_host_port failed: $out" >&2
         return 1
     fi
     reverse_set=1

@@ -271,6 +271,8 @@ reset
 run_case "the deterministic subset runs" 0 -- --apk "$WORK/app-debug.apk"
 saw "the APK was installed" "installing"
 saw "5555 is exposed" "adb reverse"
+logged "$STATE/calls.log" "the reverse avoids the emulator's host port" \
+    '^-s emulator-5554 reverse tcp:5555 tcp:15555$'
 saw "the suite runner ran" "restore: fake device runner restored the snapshot"
 logged "$STATE/calls.log" "adb install ran" \
     '^-s emulator-5554 install -r '
