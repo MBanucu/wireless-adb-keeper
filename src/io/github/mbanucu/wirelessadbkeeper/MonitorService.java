@@ -76,6 +76,12 @@ public class MonitorService extends Service {
     private static volatile String lastModeSummary = "not applied";
     /** The last collapsed+expanded notification text; a repost needs a change. */
     private String lastNotificationText;
+    /** The TLS port state and its one NsdManager discovery listener. */
+    private TlsPort tlsPort;
+    private TlsPortDiscovery tlsDiscovery;
+    private ExecutorService tlsExecutor;
+    /** The last rendered TLS value for the Status page and diagnostics. */
+    private static volatile String tlsStatus = "unknown";
 
     @Override
     public void onCreate() {
@@ -84,6 +90,21 @@ public class MonitorService extends Service {
         // First, so the journal reads start -> mode -> ensure in that order.
         Diag.info(this, "svc.start", "unlocked=" + userUnlocked());
         handler = new Handler(Looper.getMainLooper());
+        tlsPort = new TlsPort(new TlsPort.Probe() {
+            @Override
+            public boolean listening(int port) {
+                return PinnedPort.isListening(port);
+            }
+        });
+        tlsPort.wirelessDebugging(Ensurer.isWirelessDebuggingOn(this));
+        tlsExecutor = Executors.newSingleThreadExecutor();
+        tlsDiscovery = new TlsPortDiscovery(this, handler, tlsExecutor, tlsPort,
+                new TlsPortDiscovery.Listener() {
+                    @Override
+                    public void onTlsChanged() {
+                        if (running) updateNotification();
+                    }
+                });
         // A start before the first unlock is the LOCKED_BOOT_COMPLETED path: it
         // waits for ConnectivityManager to report a Wi-Fi network before the
         // first pin attempt, because the association is not guaranteed at the
@@ -100,6 +121,7 @@ public class MonitorService extends Service {
         } else {
             startForeground(NOTIFICATION_ID, buildNotification(initial));
         }
+        tlsDiscovery.start();
         registerNetworkCallback();
         registerSettingObserver();
         registerUnlockReceiver();
@@ -323,6 +345,11 @@ public class MonitorService extends Service {
         return lastModeSummary;
     }
 
+    /** The last rendered TLS value: a port, {@code off}, {@code unknown} or {@code unverified}. */
+    static String tlsStatus() {
+        return tlsStatus;
+    }
+
     private void startLocalWifi() {
         localWifi = new LocalWifi(this);
         localWifi.setListener(new LocalWifi.Listener() {
@@ -367,18 +394,20 @@ public class MonitorService extends Service {
     }
 
     /**
-     * The routes and, when PinnedPort's last tick found it listening, its port.
-     * The port is read from the existing state only: #112 owns the TLS port and
-     * the freshness probe, so this never opens a socket of its own.
+     * The routes and the two ports: the pinned state from PinnedPort's existing
+     * probe and the TLS port from the one NsdManager listener. Neither path
+     * opens another socket here; the probe is refreshed by the 10 s tick.
      */
     private Routes.Text notificationContent() {
         boolean unlocked = userUnlocked();
         List<Routes.Address> addresses = RouteCollector.collect(this, unlocked);
         List<Routes.Route> routes = Routes.snapshot(addresses, unlocked);
         String pin = PinnedPort.state();
-        int port = pin != null && pin.startsWith("listening on " + PinnedPort.PORT)
-                ? PinnedPort.PORT : 0;
-        return Routes.text(routes, port);
+        Ports.Snapshot ports = tlsPort == null
+                ? Ports.snapshot(pin, Ports.Tls.UNKNOWN, 0)
+                : tlsPort.snapshot(pin);
+        tlsStatus = ports.tlsValue();
+        return Routes.text(routes, ports);
     }
 
     private void updateNotification() {
@@ -425,6 +454,9 @@ public class MonitorService extends Service {
                     startPinLoop(15000);
                     if (localWifi != null) localWifi.onWifiAvailable();
                 }
+                // Any route change is a reason to resolve again; the probe
+                // decides whether the port is still live.
+                if (tlsDiscovery != null) tlsDiscovery.networkChanged();
                 updateNotification();
             }
 
@@ -432,6 +464,7 @@ public class MonitorService extends Service {
             public void onLost(Network network) {
                 Diag.verbose(MonitorService.this, VerboseLog.NETWORK,
                         "network lost: network=" + network);
+                if (tlsDiscovery != null) tlsDiscovery.networkChanged();
                 updateNotification();
             }
 
@@ -470,13 +503,27 @@ public class MonitorService extends Service {
             @Override
             public void onChange(boolean selfChange, Uri uri) {
                 if (selfChange) return;
+                boolean quiet = android.os.SystemClock.elapsedRealtime() < Ensurer.quietUntil;
                 Diag.verbose(MonitorService.this, VerboseLog.OBSERVER,
-                        "settings change: uri=" + uri + " quiet="
-                                + (android.os.SystemClock.elapsedRealtime()
-                                        < Ensurer.quietUntil));
-                if (android.os.SystemClock.elapsedRealtime() < Ensurer.quietUntil) return;
-                if (!Ensurer.isWirelessDebuggingOn(MonitorService.this)
-                        && Ensurer.isWifiConnected(MonitorService.this)) {
+                        "settings change: uri=" + uri + " quiet=" + quiet);
+                // Apply the toggle at once, even for the Ensurer's own write:
+                // off becomes "TLS off", and turning wireless debugging on
+                // retires the old port before adbd restarts. A stale record for
+                // it can then never be shown while the new port is resolved.
+                boolean wirelessOn = Ensurer.isWirelessDebuggingOn(MonitorService.this);
+                if (tlsDiscovery != null) {
+                    boolean wasOn = tlsPort != null && tlsPort.isOn();
+                    if (!wirelessOn) {
+                        tlsDiscovery.tick(false);
+                    } else if (!wasOn) {
+                        tlsDiscovery.reEnabled();
+                    } else {
+                        tlsDiscovery.tick(true);
+                    }
+                }
+                updateNotification();
+                if (quiet) return;
+                if (!wirelessOn && Ensurer.isWifiConnected(MonitorService.this)) {
                     scheduleEnsure("setting turned off", 500);
                 }
             }
@@ -498,8 +545,16 @@ public class MonitorService extends Service {
                 Log.i(Ensurer.TAG, "monitor ensure (" + pendingReason + "): " + result);
                 if (result.startsWith("Enabled")) {
                     // adbd restarts with the new setting; give it time to listen
-                    // before asking for the fixed port.
+                    // before asking for the fixed port, and forget the old TLS
+                    // port so its stale advertisement cannot reappear. The
+                    // ContentObserver may already have applied the on state;
+                    // re-enabling twice would retire the port it just resolved.
                     startPinLoop(15000);
+                    if (tlsDiscovery != null
+                            && Ensurer.isWirelessDebuggingOn(MonitorService.this)
+                            && (tlsPort == null || !tlsPort.isOn())) {
+                        tlsDiscovery.reEnabled();
+                    }
                 }
             }
         };
@@ -622,7 +677,14 @@ public class MonitorService extends Service {
         handler.post(new Runnable() {
             @Override
             public void run() {
-                if (running) updateNotification();
+                if (!running) return;
+                // The TLS port is re-checked on the same 10 s tick as 5555. It
+                // resolves again only when it has no answer; a verified port is
+                // re-probed so a killed adbd drops it.
+                if (tlsDiscovery != null) {
+                    tlsDiscovery.tick(Ensurer.isWirelessDebuggingOn(MonitorService.this));
+                }
+                updateNotification();
             }
         });
     }
@@ -655,6 +717,15 @@ public class MonitorService extends Service {
             pinExecutor.shutdownNow();
             pinExecutor = null;
         }
+        if (tlsDiscovery != null) {
+            tlsDiscovery.stop();
+            tlsDiscovery = null;
+        }
+        if (tlsExecutor != null) {
+            tlsExecutor.shutdownNow();
+            tlsExecutor = null;
+        }
+        tlsStatus = "unknown";
         if (localWifi != null) {
             localWifi.stop();
             localWifi = null;

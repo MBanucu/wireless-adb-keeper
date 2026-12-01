@@ -341,6 +341,7 @@ public final class Keeper {
         m.put("wireless", Ensurer.isWirelessDebuggingOn(c) ? "on" : "off");
         m.put("service", MonitorService.running ? "running" : "stopped");
         m.put("pinned_port", PinnedPort.state());
+        m.put("tls_port", MonitorService.tlsStatus());
         m.put("mode", LocalWifi.isAutoMode(c) ? "auto-connect" : "local-only");
         if (!LocalWifi.isAutoMode(c)) {
             m.put("local_link", MonitorService.running ? LocalWifi.state : "off");

@@ -32,6 +32,8 @@ public final class VerboseLog {
     public static final String NETWORK = "diag.verbose.network";
     /** One per notification update. */
     public static final String NOTIFICATION = "diag.verbose.notification";
+    /** One per mDNS discovery/resolve step for adbd's TLS port. */
+    public static final String TLS = "diag.verbose.tls";
 
     /** Where the toggle and the window counters are persisted. */
     public interface Store {

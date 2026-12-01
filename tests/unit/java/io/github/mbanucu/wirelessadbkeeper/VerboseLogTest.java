@@ -28,7 +28,8 @@ public final class VerboseLogTest {
 
     public static void main(String[] args) {
         List<String> codes = Arrays.asList(VerboseLog.EXPIRED, VerboseLog.PIN,
-                VerboseLog.OBSERVER, VerboseLog.NETWORK, VerboseLog.NOTIFICATION);
+                VerboseLog.OBSERVER, VerboseLog.NETWORK, VerboseLog.NOTIFICATION,
+                VerboseLog.TLS);
         for (String code : codes) {
             checkTrue("a verbose code is a stable diag.verbose code: " + code,
                     code.matches("diag\\.verbose\\.[a-z_]+"));

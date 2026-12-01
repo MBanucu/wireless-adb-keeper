@@ -84,6 +84,20 @@ public class PairActivity extends Activity {
         }
     }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // Android allows one NsdManager resolve at a time. Keep the monitor's
+        // _adb-tls-connect._tcp resolve out of the way until this screen closes.
+        MdnsGate.pairingScreen(true);
+    }
+
+    @Override
+    protected void onStop() {
+        MdnsGate.pairingScreen(false);
+        super.onStop();
+    }
+
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

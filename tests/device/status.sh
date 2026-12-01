@@ -17,7 +17,7 @@ first=$(keeper status)
 # The unconditional fields of Keeper.status(): permission and location are
 # separate because location needs Android 10+, which is the app's floor.
 for key in \
-    permission location wifi wireless service pinned_port mode job termux ssid sdk \
+    permission location wifi wireless service pinned_port tls_port mode job termux ssid sdk \
     profiles profile_active \
     ; do
     count=$(printf '%s\n' "$first" | grep -c "^$key=" || true)
@@ -34,6 +34,8 @@ port=$(printf '%s\n' "$diag" | field port_5555)
 status_port=$(printf '%s\n' "$first" | field pinned_port)
 assert_eq "diag has a port_5555 field" 1 "$([ -n "$port" ] && echo 1 || echo 0)"
 assert_eq "status pinned_port matches diag port_5555" "$port" "$status_port"
+tls=$(printf '%s\n' "$diag" | field tls_port)
+assert_eq "diag has a tls_port field" 1 "$([ -n "$tls" ] && echo 1 || echo 0)"
 
 # PinnedPort.state() is refreshed by the monitor's tick, so it can lag the
 # socket by one interval after adbd comes back. Wait for the cached value and
@@ -74,15 +76,15 @@ esac
 first=$(keeper status)
 second=$(keeper status)
 # last_result is the last connect outcome, local_link is a live network state,
-# and pinned_port follows the monitor's tick; all may legitimately change
-# between two calls. Everything else is saved configuration and must agree.
+# and pinned_port/tls_port follow the monitor's tick; all may legitimately
+# change between two calls. Everything else is saved configuration and must agree.
 normalize() {
-    grep -v -E '^(last_result|local_link|pinned_port)=' || true
+    grep -v -E '^(last_result|local_link|pinned_port|tls_port)=' || true
 }
 diff_out=$(diff -u \
     <(printf '%s\n' "$first" | normalize) \
     <(printf '%s\n' "$second" | normalize) || true)
-assert_eq "two status calls agree (ignoring last_result/local_link/pinned_port)" "" "$diff_out"
+assert_eq "two status calls agree (ignoring last_result/local_link/pinned_port/tls_port)" "" "$diff_out"
 
 # ---------------------------------------------------------- semantic UI
 # The Status page and the mode switch are the two rendered checks. Each one
