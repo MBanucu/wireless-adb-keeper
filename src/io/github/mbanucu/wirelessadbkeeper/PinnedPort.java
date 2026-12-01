@@ -102,9 +102,18 @@ public final class PinnedPort {
 
     /** True when anything on the phone accepts a TCP connection on the port. */
     public static boolean isListening() {
+        return isListening(PORT);
+    }
+
+    /**
+     * The same short loopback probe for another port. adbd's TLS port is only
+     * shown after this answers, exactly like the pinned port.
+     */
+    static boolean isListening(int port) {
+        if (port < 1 || port > 65535) return false;
         Socket s = new Socket();
         try {
-            s.connect(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 400);
+            s.connect(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 400);
             return true;
         } catch (Exception e) {
             return false;
@@ -169,7 +178,15 @@ public final class PinnedPort {
         }
         // The in-app TLS transport can run while the user is still locked;
         // try it before the Termux gate so a paired install pins 5555 without
-        // waiting for ACTION_USER_UNLOCKED.
+        // waiting for ACTION_USER_UNLOCKED. The pairing screen owns mDNS while
+        // it is open, so leave the port alone until it closes.
+        if (MdnsGate.pairingScreenActive()) {
+            noteVerbose(c, "tick port=closed termux=" + termux + " action=pairing");
+            String state = setState(closedState("closed (pairing screen active)"));
+            journal(c, "info", "pin.pairing", "pairing screen active;"
+                    + " the pin retries after it closes");
+            return state;
+        }
         if (tryInAppPin(c, force)) {
             return state;
         }

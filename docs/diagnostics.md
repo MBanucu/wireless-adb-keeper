@@ -13,11 +13,11 @@ not only in `logcat`.
 
 - **Diag tab** in the app: a `key=value` snapshot (uptime, process start, the
   `oem.autostart` boot gate, unlock state, mode, service, wireless flag, port
-  5555, the last `pin_result` and `wifi_result`, the `perm.*` permission audit,
-  key and certificate presence, journal size) above the recent events, with
-  **Copy journal**, **Copy diagnostics** and **Refresh**. The recent events and
-  the kept previous build render in read-only terminal panes: newest last,
-  their own scrollback, one accessibility row per terminal row, no prompt node
+  5555 and adbd's TLS port, the last `pin_result` and `wifi_result`, the `perm.*`
+  permission audit, key and certificate presence, journal size) above the recent
+  events, with **Copy journal**, **Copy diagnostics** and **Refresh**. The recent
+  events and the kept previous build render in read-only terminal panes: newest
+  last, their own scrollback, one accessibility row per terminal row, no prompt node
   and no keyboard. The audit lists every capability with granted/not granted
   and the exact command that fixes it, so a revoked
   `WRITE_SECURE_SETTINGS` is visible before anything is pressed.
@@ -72,6 +72,7 @@ fields around it.
 | `dev_settings` | the `development_settings_enabled` global setting |
 | `wifi_connected` | whether any Wi-Fi transport is connected |
 | `port_5555` | the fixed-port probe state, including the last script result |
+| `tls_port` | adbd's wireless-debugging TLS port, or `off`, `unknown` or `unverified` |
 | `pin_result` | the last `scripts/pin-adb-port.sh` RESULT line, or `none` |
 | `wifi_result` | the last `scripts/wifi-on.sh` RESULT line when Termux took the fallback, or `none` |
 | `wifi_client` | the last client that took a Wi-Fi-on request: `none`, `Wi-FiManager`, `app_tls`, `termux` or `panel` |
@@ -376,6 +377,11 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `pin.tls_untrusted` | warn | adbd does not trust the app key; pair again before relying on the in-app pin |
 | `pin.tls_failed` | warn | the in-app TLS transport could not discover, connect, or send `tcpip`; Termux fallback remains |
 | `pin.fallback` | warn | Termux predates result reporting, so the port probe is the only evidence |
+| `pin.pairing` | info | the pairing screen owns mDNS, so the pinned-port check waited instead of resolving |
+| `tls.port` | info | a discovered TLS port answered on `127.0.0.1` and is now shown |
+| `tls.dropped` | info | a previously verified TLS port stopped answering and was dropped |
+| `tls.resolve_failed` | warn | `NsdManager` could not resolve `_adb-tls-connect._tcp` (not `FAILURE_ALREADY_ACTIVE`, which waits for the next tick) |
+| `tls.discovery_failed` | warn | `NsdManager` could not start discovery for `_adb-tls-connect._tcp` |
 | `script.result` | info/warn | a non-pin Termux script result (`scripts/wifi-on.sh`), with exit code and stderr |
 | `script.no_result` | warn | Termux sent no result bundle at all |
 | `wifi.suggest.no_service` | warn | `WifiManager` is unavailable (`-1`) |
@@ -437,6 +443,7 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `diag.verbose.wifi` | info | verbose only: one per Wi-Fi-on attempt, naming the client that took it |
 | `diag.verbose.observer` | info | verbose only: one per observed settings change |
 | `diag.verbose.network` | info | verbose only: one per network callback transition |
+| `diag.verbose.tls` | info | verbose only: one per mDNS discovery/resolve step for adbd's TLS port |
 | `diag.verbose.notification` | info | verbose only: one per notification update, with the new collapsed/expanded text |
 | `diag.retention.default` | info | the journal length was set back to the default 200 events / 32 KiB |
 | `diag.retention.day` | info | the journal length was set to the last day |

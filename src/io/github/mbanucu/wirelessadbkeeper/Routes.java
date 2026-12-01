@@ -239,6 +239,38 @@ public final class Routes {
         return new Text(collapsed, expanded.toString());
     }
 
+    /**
+     * Renders the route text together with the two ports. The route half is
+     * unchanged from {@link #text(List, int)}; the collapsed text gains the TLS
+     * state and the expanded text gains one ports line before the connect line:
+     * {@code 5555 listening · TLS 46015}. A closed pinned port's own reason
+     * follows that line, so the script's explanation is visible without
+     * replacing the probe's authoritative state.
+     */
+    public static Text text(List<Route> routes, Ports.Snapshot ports) {
+        int port = ports != null && ports.pinnedListening() ? Ports.PINNED_PORT : 0;
+        Text base = text(routes, port);
+        if (ports == null) return base;
+
+        String collapsed = base.collapsed() + Ports.SEPARATOR + ports.tlsText();
+        StringBuilder extra = new StringBuilder(ports.line());
+        if (!ports.pinnedDetail().isEmpty()) {
+            extra.append('\n').append(ports.pinnedDetail());
+        }
+
+        String expanded = base.expanded();
+        int connectAt = expanded.lastIndexOf("\nadb connect ");
+        if (connectAt >= 0) {
+            expanded = expanded.substring(0, connectAt) + '\n' + extra
+                    + expanded.substring(connectAt);
+        } else if (expanded.isEmpty()) {
+            expanded = extra.toString();
+        } else {
+            expanded = expanded + '\n' + extra;
+        }
+        return new Text(collapsed, expanded);
+    }
+
     private static String label(Kind kind, String iface, String ssid) {
         if (kind == Kind.WIFI) {
             return ssid.isEmpty() ? "Wi-Fi " + iface : "Wi-Fi " + ssid;

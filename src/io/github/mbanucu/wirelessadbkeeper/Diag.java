@@ -208,6 +208,7 @@ public final class Diag {
         fields.add(new DiagSnapshot.Field("wifi_connected",
                 () -> String.valueOf(Ensurer.isWifiConnected(c))));
         fields.add(new DiagSnapshot.Field("port_5555", PinnedPort::state));
+        fields.add(new DiagSnapshot.Field("tls_port", MonitorService::tlsStatus));
         fields.add(new DiagSnapshot.Field("pin_result", PinnedPort::result));
         fields.add(new DiagSnapshot.Field("wifi_result", WifiRadio::result));
         fields.add(new DiagSnapshot.Field("wifi_client", WifiRadio::client));

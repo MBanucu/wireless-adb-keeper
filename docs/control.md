@@ -64,7 +64,8 @@ applied-suggestion record. `priority ID N` moves a profile to a 1-based
 position, where 1 is tried first; a position outside the list is refused.
 
 `status` also reports `profiles=<n>` and `profile_active=<id>` (the first
-profile in the try order). A save, rename, delete or move writes one coded
+profile in the try order), plus `tls_port=` with adbd's TLS port or `off`,
+`unknown` or `unverified`. A save, rename, delete or move writes one coded
 journal event: `profile.added`, `profile.updated` or `profile.removed`.
 
 `mode` and `save` reply with `reload=monitor` when a running monitor applied the

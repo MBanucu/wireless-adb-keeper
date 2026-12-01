@@ -15,13 +15,27 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   secure setting via `ContentObserver`, and re-enables wireless debugging when needed.
   Its ongoing notification is rebuilt when a network's available/lost/link-properties
   state or the 10 s pin tick changes the text, but only reposted when the rendered
-  text differs.
+  text differs. That tick also re-probes adbd's TLS port; a network change or an
+  `Ensurer` re-enable drops the old TLS answer and resolves again.
 - `Routes` — the notification's route text without Android types: Wi-Fi/SSID,
   Ethernet, USB tether, hotspot and loopback rows in a fixed order, deduplicated
   and capped at four, with the collapsed address and expanded `adb connect` line.
   `RouteCollector` is the Android adapter: `ConnectivityManager.getAllNetworks()`
   plus `NetworkInterface` for interfaces the framework does not report, IPv4 only,
   and the SSID label only after unlock with Location.
+- `Ports` / `TlsPort` — the notification's port text without Android types.
+  `Ports` reads `PinnedPort.state()` (never a second probe) into `5555 listening`,
+  `5555 closed` or `5555 unknown`, keeps the script's reason for the expanded
+  text, and renders the TLS state `TLS 46015`, `TLS off`, `TLS unknown` or
+  `TLS unverified`. `TlsPort` is the state machine behind the resolver: an
+  advertisement is only a candidate until the injected loopback probe answers,
+  every tick re-probes a live port, and a failed probe drops it. Re-enabling
+  wireless debugging retires the old port so a stale advertisement cannot bring
+  it back. `TlsPortDiscovery` is the thin framework adapter: one
+  `NsdManager` discovery listener for `_adb-tls-connect._tcp`, one resolve in
+  flight, and `FAILURE_ALREADY_ACTIVE` means the next tick. `MdnsGate` is the
+  plain static flag both source sets share so the monitor leaves mDNS alone
+  while `PairActivity` is pairing.
 - `Ensurer` — the actual setting write, with a 3 s quiet window so its own change
   notification cannot cause a write/notify loop (which would restart adbd repeatedly).
 - `WifiSuggestion` — registers one `WifiNetworkSuggestion` per profile, each marked
@@ -61,7 +75,9 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   plain scrollable fallback, the same seam as the autostart and control
   libraries (#131).
 - `PinnedPort` — probes `127.0.0.1:5555` every 10 seconds and, when nothing listens, asks
-  Termux to run `scripts/pin-adb-port.sh` through Termux's own `RUN_COMMAND` API. All the
+  Termux to run `scripts/pin-adb-port.sh` through Termux's own `RUN_COMMAND` API. Its
+  `state()` is the authoritative pinned-port text in the notification, and the
+  same 400 ms loopback probe is exposed for the TLS port. All the
   decisions (when to ask, how often, whether Termux is usable) live here; the
   intent extras, the result bundle keys and the parser come from
   `io.github.mbanucu:termux-result:0.1.0` /
@@ -158,6 +174,16 @@ port after `adb connect` reaches a device, so a stale advertisement outliving it
 adbd is discarded. `scripts/pair-local.sh` uses the same command with `--pair` for
 `_adb-tls-pairing._tcp`. The CLI is the only supported interface; the local
 zeroconf fork was deleted in #68 and `tools/check-adb-harness.sh` keeps it out.
+
+The app takes the same two steps without libadb, because `AdbMdns` is Gradle-only
+and the dependency-free `./build.sh` APK must keep the feature. `TlsPortDiscovery`
+registers one `NsdManager` discovery listener for `_adb-tls-connect._tcp` in the
+monitor's `onCreate`, resolves one service at a time, and hands the port to
+`TlsPort`. That port is not shown until a `127.0.0.1:<port>` connection succeeds;
+each 10 s tick re-probes it, so a killed adbd drops the number instead of leaving
+it in the shade. The listener is unregistered in `onDestroy`, a network change or
+an `Ensurer` re-enable forces a new resolve, and `MdnsGate` pauses the monitor's
+resolves while the pairing screen is open.
 
 When an adb serial is already attached, `scripts/discover.sh` asks the phone instead:
 `adb shell cat /proc/net/tcp /proc/net/tcp6` lists every listening socket (state `0A`,

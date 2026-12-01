@@ -215,6 +215,11 @@ public final class Pairing {
      * and journals which client took the request.
      */
     public static boolean enableWifi(Context context) {
+        if (MdnsGate.pairingScreenActive()) {
+            Diag.verbose(context, VerboseLog.TLS,
+                    "pairing screen is active; Wi-Fi-on does not resolve mDNS");
+            return false;
+        }
         allowConscryptExporter();
         final PrivateKey privateKey;
         final X509Certificate certificate;
@@ -318,6 +323,11 @@ public final class Pairing {
      * port probe is the proof.
      */
     public static boolean pinPort(Context context, int port) {
+        if (MdnsGate.pairingScreenActive()) {
+            Diag.verbose(context, VerboseLog.TLS,
+                    "pairing screen is active; the pin does not resolve mDNS");
+            return false;
+        }
         allowConscryptExporter();
         if (port < 1 || port > 65535) return false;
         final PrivateKey privateKey;

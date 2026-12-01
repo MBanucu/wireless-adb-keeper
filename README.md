@@ -1,6 +1,6 @@
 # Wireless ADB Keeper
 
-![Three panels: the ongoing Wireless ADB Keeper notification from an earlier build (before the route text), Developer options with "Use wireless debugging" on, and a terminal where adb devices answers 192.168.77.x:5555 device](docs/images/notification-and-pinned-port.png)
+![Three panels: the ongoing Wireless ADB Keeper notification from an earlier build (before the route and port text), Developer options with "Use wireless debugging" on, and a terminal where adb devices answers 192.168.77.x:5555 device](docs/images/notification-and-pinned-port.png)
 
 Keeps Android **wireless debugging** enabled while Wi-Fi is connected, auto-reconnects
 to a chosen Wi-Fi network (silently, via a network suggestion), keeps a Termux-side
@@ -8,10 +8,16 @@ watchdog attached to adbd even though adbd changes port every time it restarts, 
 **pins adbd to a fixed TCP port (5555)** so `adb connect <phone>:5555` keeps working.
 
 The ongoing notification names the route a laptop can use, such as
-`192.168.77.232:5555` once the pinned port is listening. Its expanded text lists
-every route — Wi-Fi with the SSID when Location allows it, USB tether, hotspot,
-Ethernet and loopback — and the ready-to-paste `adb connect` line, so the shade
-answers "what do I type?" without opening the Status page.
+`192.168.77.232:5555` once the pinned port is listening, plus adbd's TLS state.
+The collapsed text stays short: the route and `TLS 46015` (or `TLS off`,
+`TLS unknown`, `TLS unverified`). Its expanded text lists every route — Wi-Fi
+with the SSID when Location allows it, USB tether, hotspot, Ethernet and
+loopback — then the two ports as `5555 listening · TLS 46015` and the
+ready-to-paste `adb connect` line, so the shade answers "what do I type?"
+without opening the Status page. A closed 5555 carries the pin script's own
+reason under the ports line. The TLS port comes from the framework
+`NsdManager` and is only shown after a loopback connection answers; it is not a
+stale mDNS record.
 
 Built for unrooted devices where `adb` runs from Termux on the phone itself.
 

@@ -46,6 +46,17 @@
   to connect to.
 - The ongoing notification lists IPv4 routes only. IPv6 link-local addresses and
   their scope ids are skipped until the route text decides on a bracket/scope format.
+- The TLS port in the notification comes from adbd's mDNS advertisement, shown
+  only after a loopback connection answers it. mDNS can outlive adbd, so the
+  port is re-probed every 10 s and dropped when it stops answering; an
+  advertisement that is not yet verified shows `TLS unverified`. The pinned 5555
+  word comes from the existing `PinnedPort` probe, not from a script's older
+  RESULT. Both are display text: they do not make a port reachable that adbd is
+  not listening on.
+- While the pairing screen is open, the monitor pauses its mDNS resolves so
+  `adb pair` owns the framework listener. The TLS port can therefore stay
+  `TLS unknown` or on its last state for those seconds; it resolves again on the
+  next 10 s tick after the screen closes.
 
 ## See also
 

@@ -147,7 +147,21 @@ up/down controls set the try order (the first row is marked active).
 rediscover adbd's port after every restart. The port is set with `adb tcpip 5555`, which
 is an adb *service request*: it needs an adb client whose key adbd already accepts.
 Once the probe sees it listening, the ongoing notification's collapsed text names the
-address and the expanded text carries the `adb connect <address>:5555` line.
+address, and its expanded text carries `5555 listening · TLS 46015` and the
+`adb connect <address>:5555` line. The pinned word comes from the existing 10 s
+probe, so a five-minute-old script RESULT cannot override it; when the port is
+closed, the expanded text also carries the script's reason.
+
+The second half of the ports line is adbd's own wireless-debugging TLS port, the
+random port that changes every time adbd restarts. The app discovers it in `src/`
+with `NsdManager` (`_adb-tls-connect._tcp`) and only shows it after a
+`127.0.0.1:<port>` connection answers; each 10 s tick re-probes it, so a killed
+adbd drops the number. The states are `TLS 46015`, `TLS off` while wireless
+debugging is off, `TLS unknown` before anything is advertised, and
+`TLS unverified` while a discovered port is being probed. A network change, or
+the monitor re-enabling wireless debugging, drops the old answer and resolves
+again. While the pairing screen is open the monitor leaves mDNS resolves to it,
+so `adb pair` is not disturbed.
 
 The canonical Gradle build is that client now. Its key and certificate live in
 device-protected storage, so `PinnedPort` can open adbd's TLS port and send

@@ -1349,6 +1349,7 @@ public class MainActivity extends Activity {
         String location = LocalWifi.supported()
                 ? (LocalWifi.hasLocationPermission(this) ? "granted" : "not granted") : null;
         String port = PinnedPort.state();
+        String tls = MonitorService.tlsStatus();
         String pinResult = PinnedPort.result();
         String wifiResult = WifiRadio.result();
         String link = running ? LocalWifi.state : "off";
@@ -1360,6 +1361,7 @@ public class MainActivity extends Activity {
                 .append(permission).append('|').append(location).append('|').append(wifi)
                 .append('|').append(wireless).append('|').append(running).append('|')
                 .append(port).append('|').append(pinResult).append('|')
+                .append(tls).append('|')
                 .append(wifiResult).append('|').append(autoMode).append('|').append(link)
                 .append('|').append(detail).append('|').append(job);
         if (key.toString().equals(lastStatusKey)) return;
@@ -1374,6 +1376,7 @@ public class MainActivity extends Activity {
         addRow("Wireless", wireless ? "on" : "off", wireless ? OK : BAD);
         addRow("Service", running ? "running" : "stopped", running ? OK : BAD);
         addRow("Pinned port", port);
+        addRow("TLS port", tls);
         addRow("Pin result", pinResult, resultColor(pinResult));
         if (!"none".equals(wifiResult)) {
             addRow("Wi-Fi script", wifiResult, resultColor(wifiResult));
@@ -1502,6 +1505,13 @@ public class MainActivity extends Activity {
         if ("Service".equals(label)) {
             return "The foreground service that watches Wi-Fi and re-applies wireless "
                     + "debugging the moment it is needed. Stopping it leaves only the job.";
+        }
+        if ("TLS port".equals(label)) {
+            return "adbd's random wireless-debugging port, found with NsdManager "
+                    + "(_adb-tls-connect._tcp) and shown only after a loopback connection "
+                    + "answers. It changes when adbd restarts; off means wireless debugging "
+                    + "is off, unknown means nothing is advertised, unverified means a "
+                    + "discovered port is still being probed.";
         }
         if ("Pinned port".equals(label)) {
             return "Whether adbd answers on 127.0.0.1:5555, the fixed port a laptop connects "
