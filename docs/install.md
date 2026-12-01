@@ -146,6 +146,8 @@ up/down controls set the try order (the first row is marked active).
 `adb` is told to listen on a fixed port, so a script on the other side does not have to
 rediscover adbd's port after every restart. The port is set with `adb tcpip 5555`, which
 is an adb *service request*: it needs an adb client whose key adbd already accepts.
+Once the probe sees it listening, the ongoing notification's collapsed text names the
+address and the expanded text carries the `adb connect <address>:5555` line.
 
 The canonical Gradle build is that client now. Its key and certificate live in
 device-protected storage, so `PinnedPort` can open adbd's TLS port and send

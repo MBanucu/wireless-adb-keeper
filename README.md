@@ -1,11 +1,17 @@
 # Wireless ADB Keeper
 
-![Three panels: the ongoing Wireless ADB Keeper notification saying "Keeping wireless debugging enabled - auto-connect via suggestion", Developer options with "Use wireless debugging" on, and a terminal where adb devices answers 192.168.77.x:5555 device](docs/images/notification-and-pinned-port.png)
+![Three panels: the ongoing Wireless ADB Keeper notification from an earlier build (before the route text), Developer options with "Use wireless debugging" on, and a terminal where adb devices answers 192.168.77.x:5555 device](docs/images/notification-and-pinned-port.png)
 
 Keeps Android **wireless debugging** enabled while Wi-Fi is connected, auto-reconnects
 to a chosen Wi-Fi network (silently, via a network suggestion), keeps a Termux-side
 watchdog attached to adbd even though adbd changes port every time it restarts, and
 **pins adbd to a fixed TCP port (5555)** so `adb connect <phone>:5555` keeps working.
+
+The ongoing notification names the route a laptop can use, such as
+`192.168.77.232:5555` once the pinned port is listening. Its expanded text lists
+every route — Wi-Fi with the SSID when Location allows it, USB tether, hotspot,
+Ethernet and loopback — and the ready-to-paste `adb connect` line, so the shade
+answers "what do I type?" without opening the Status page.
 
 Built for unrooted devices where `adb` runs from Termux on the phone itself.
 

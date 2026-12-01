@@ -13,6 +13,15 @@ samples and cannot be published, so it is the GitHub-handle form instead.
 
 - `MonitorService` — foreground service; watches Wi-Fi via `NetworkCallback`, watches the
   secure setting via `ContentObserver`, and re-enables wireless debugging when needed.
+  Its ongoing notification is rebuilt when a network's available/lost/link-properties
+  state or the 10 s pin tick changes the text, but only reposted when the rendered
+  text differs.
+- `Routes` — the notification's route text without Android types: Wi-Fi/SSID,
+  Ethernet, USB tether, hotspot and loopback rows in a fixed order, deduplicated
+  and capped at four, with the collapsed address and expanded `adb connect` line.
+  `RouteCollector` is the Android adapter: `ConnectivityManager.getAllNetworks()`
+  plus `NetworkInterface` for interfaces the framework does not report, IPv4 only,
+  and the SSID label only after unlock with Location.
 - `Ensurer` — the actual setting write, with a 3 s quiet window so its own change
   notification cannot cause a write/notify loop (which would restart adbd repeatedly).
 - `WifiSuggestion` — registers one `WifiNetworkSuggestion` per profile, each marked

@@ -208,7 +208,8 @@ otherwise silent:
 - every observed settings change (`diag.verbose.observer`);
 - every network callback transition, including the local-only link
   (`diag.verbose.network`);
-- every notification update (`diag.verbose.notification`).
+- every notification update, with the new collapsed and expanded text
+  (`diag.verbose.notification`).
 
 The window is bounded to one hour or 200 events, whichever comes first. When it
 ends, `diag.verbose.expired` is written once and the window switches itself off;
@@ -436,7 +437,7 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `diag.verbose.wifi` | info | verbose only: one per Wi-Fi-on attempt, naming the client that took it |
 | `diag.verbose.observer` | info | verbose only: one per observed settings change |
 | `diag.verbose.network` | info | verbose only: one per network callback transition |
-| `diag.verbose.notification` | info | verbose only: one per notification update |
+| `diag.verbose.notification` | info | verbose only: one per notification update, with the new collapsed/expanded text |
 | `diag.retention.default` | info | the journal length was set back to the default 200 events / 32 KiB |
 | `diag.retention.day` | info | the journal length was set to the last day |
 | `diag.retention.off` | info | journal writing was switched off; the existing file is kept |
