@@ -12,6 +12,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.ContentObserver;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
@@ -24,6 +25,7 @@ import android.os.UserManager;
 import android.provider.Settings;
 import android.util.Log;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -72,6 +74,8 @@ public class MonitorService extends Service {
     private Runnable unlockRetry;
     /** One line for diagnostics: what the saved Wi-Fi mode is doing. */
     private static volatile String lastModeSummary = "not applied";
+    /** The last collapsed+expanded notification text; a repost needs a change. */
+    private String lastNotificationText;
 
     @Override
     public void onCreate() {
@@ -86,13 +90,15 @@ public class MonitorService extends Service {
         // broadcast (ensure.no_wifi at 27 s, associated at ~28 s in #100).
         pinGate = PinGate.atServiceStart(userUnlocked());
         createChannel();
+        Routes.Text initial = notificationContent();
+        lastNotificationText = initial.key();
         // From targetSdk 34 the type has to be passed here as well as declared
         // in the manifest, or the start is refused outright.
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, buildNotification(),
+            startForeground(NOTIFICATION_ID, buildNotification(initial),
                     android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
-            startForeground(NOTIFICATION_ID, buildNotification());
+            startForeground(NOTIFICATION_ID, buildNotification(initial));
         }
         registerNetworkCallback();
         registerSettingObserver();
@@ -140,6 +146,9 @@ public class MonitorService extends Service {
                 Log.i(Ensurer.TAG, "user unlocked; applying saved Wi-Fi mode");
                 Diag.info(MonitorService.this, "svc.unlocked", "applying saved mode");
                 registerPrefsListener();
+                // The SSID label was skipped before unlock; recompute now even
+                // if the saved mode cannot be applied.
+                updateNotification();
                 // This is the authoritative post-boot event: apply the mode even
                 // when an earlier start already claimed it, because the Keystore
                 // and the suggestions are only usable from here.
@@ -338,7 +347,7 @@ public class MonitorService extends Service {
         }
     }
 
-    private Notification buildNotification() {
+    private Notification buildNotification(Routes.Text text) {
         Intent intent = new Intent(this, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(this, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -349,41 +358,43 @@ public class MonitorService extends Service {
             b = new Notification.Builder(this);
         }
         b.setContentTitle("Wireless ADB Keeper")
-                .setContentText(notificationText())
+                .setContentText(text.collapsed())
+                .setStyle(new Notification.BigTextStyle().bigText(text.expanded()))
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(pi)
                 .setOngoing(true);
         return b.build();
     }
 
-    private String notificationText() {
-        String base = "Keeping wireless debugging enabled";
-        // The mode lives in credential-protected prefs; before unlock the
-        // notification must not read them.
-        if (userUnlocked() && LocalWifi.isAutoMode(this)) {
-            return base + " - auto-connect via suggestion";
-        }
-        if (localWifi == null) return base;
-        String st = LocalWifi.state;
-        if ("connected".equals(st)) {
-            return base + " - " + LocalWifi.detail;
-        }
-        if ("requesting".equals(st)) {
-            return base + " - requesting " + LocalWifi.detail;
-        }
-        if ("paused".equals(st)) {
-            return base + " - " + LocalWifi.detail;
-        }
-        return base;
+    /**
+     * The routes and, when PinnedPort's last tick found it listening, its port.
+     * The port is read from the existing state only: #112 owns the TLS port and
+     * the freshness probe, so this never opens a socket of its own.
+     */
+    private Routes.Text notificationContent() {
+        boolean unlocked = userUnlocked();
+        List<Routes.Address> addresses = RouteCollector.collect(this, unlocked);
+        List<Routes.Route> routes = Routes.snapshot(addresses, unlocked);
+        String pin = PinnedPort.state();
+        int port = pin != null && pin.startsWith("listening on " + PinnedPort.PORT)
+                ? PinnedPort.PORT : 0;
+        return Routes.text(routes, port);
     }
 
     private void updateNotification() {
+        Routes.Text text = notificationContent();
+        String rendered = text.key();
+        if (rendered.equals(lastNotificationText)) return;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         try {
-            nm.notify(NOTIFICATION_ID, buildNotification());
+            nm.notify(NOTIFICATION_ID, buildNotification(text));
+            lastNotificationText = rendered;
+            // One line in the journal: the exact new notification text, with
+            // the expanded line breaks kept out of the event detail.
             Diag.verbose(this, VerboseLog.NOTIFICATION,
-                    "notification updated: " + notificationText());
+                    "notification updated: " + text.collapsed() + " | "
+                            + text.expanded().replace('\n', ';'));
         } catch (Exception ignored) {
         }
     }
@@ -391,28 +402,46 @@ public class MonitorService extends Service {
     private void registerNetworkCallback() {
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return;
-        NetworkRequest req = new NetworkRequest.Builder()
+        NetworkRequest.Builder builder = new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build();
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET);
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.addTransportType(NetworkCapabilities.TRANSPORT_USB);
+        }
+        NetworkRequest req = builder.build();
         networkCallback = new ConnectivityManager.NetworkCallback() {
             @Override
             public void onAvailable(Network network) {
+                boolean wifi = isWifi(network);
                 Diag.verbose(MonitorService.this, VerboseLog.NETWORK,
-                        "wifi available: network=" + network);
-                if (pinGate != null) pinGate.onWifiAvailable();
-                scheduleEnsure("wifi available", 500);
-                // A new network is when adbd comes back with a fresh random
-                // port, and when wireless debugging has to be switched on
-                // again before anything can be pinned. A locked boot had no
-                // pin attempt before this point.
-                startPinLoop(15000);
-                if (localWifi != null) localWifi.onWifiAvailable();
+                        (wifi ? "wifi" : "network") + " available: network=" + network);
+                if (wifi) {
+                    if (pinGate != null) pinGate.onWifiAvailable();
+                    scheduleEnsure("wifi available", 500);
+                    // A new network is when adbd comes back with a fresh random
+                    // port, and when wireless debugging has to be switched on
+                    // again before anything can be pinned. A locked boot had no
+                    // pin attempt before this point.
+                    startPinLoop(15000);
+                    if (localWifi != null) localWifi.onWifiAvailable();
+                }
+                updateNotification();
             }
 
             @Override
             public void onLost(Network network) {
                 Diag.verbose(MonitorService.this, VerboseLog.NETWORK,
-                        "wifi lost: network=" + network);
+                        "network lost: network=" + network);
+                updateNotification();
+            }
+
+            @Override
+            public void onLinkPropertiesChanged(Network network, LinkProperties linkProperties) {
+                Diag.verbose(MonitorService.this, VerboseLog.NETWORK,
+                        "network link properties changed: network=" + network
+                                + " iface=" + (linkProperties == null
+                                        ? "" : linkProperties.getInterfaceName()));
+                updateNotification();
             }
         };
         try {
@@ -421,6 +450,14 @@ public class MonitorService extends Service {
         } catch (Exception e) {
             Log.e(Ensurer.TAG, "registerNetworkCallback failed", e);
         }
+    }
+
+    /** True when the callback's network is the Wi-Fi link; Ethernet/USB are not. */
+    private boolean isWifi(Network network) {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
     }
 
     private void registerSettingObserver() {
@@ -553,6 +590,7 @@ public class MonitorService extends Service {
                     if (!running) return;
                     if (pinGate != null && !pinGate.allowsAttempt()) {
                         journalPinWifiWait();
+                        refreshNotificationFromWorker();
                         return;
                     }
                     String state = force ? PinnedPort.force(MonitorService.this)
@@ -568,11 +606,25 @@ public class MonitorService extends Service {
                         pinRecheckPending = true;
                         handler.postDelayed(pinRecheck, 15_000L);
                     }
+                    // The 10 s tick recomputes the routes after the probe, so
+                    // the collapsed text can add or drop :5555 without waiting
+                    // for another network callback.
+                    refreshNotificationFromWorker();
                 }
             });
         } catch (RejectedExecutionException ignored) {
             // onDestroy shut the worker down.
         }
+    }
+
+    /** The pin worker never touches notifications directly; the main handler does. */
+    private void refreshNotificationFromWorker() {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (running) updateNotification();
+            }
+        });
     }
 
     /** Journals the pre-unlock Wi-Fi wait once; the 10 s tick repeats it otherwise. */

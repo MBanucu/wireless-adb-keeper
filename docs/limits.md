@@ -44,6 +44,8 @@
   With a serial attached, discovery reads `/proc/net/tcp` instead and no scan races.
 - adbd only listens while a Wi-Fi network is connected; with Wi-Fi off there is nothing
   to connect to.
+- The ongoing notification lists IPv4 routes only. IPv6 link-local addresses and
+  their scope ids are skipped until the route text decides on a bracket/scope format.
 
 ## See also
 
