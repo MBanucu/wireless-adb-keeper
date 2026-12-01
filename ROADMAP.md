@@ -240,10 +240,28 @@ reachable in ≤ 30 s; reboot untouched and get 5555 reachable within the curren
 *Done when:* a device with no Termux installed, no scripts, and no `RUN_COMMAND`
 grant keeps wireless debugging on, re-pins 5555, and turns the radio on.
 
+**Status (2026-12-01): done in [#6](https://github.com/MBanucu/wireless-adb-keeper/issues/6)
+([#157](https://github.com/MBanucu/wireless-adb-keeper/pull/157)).** A fresh 1.11
+install with only the three installer grants (no `RUN_COMMAND`) and
+`~/wireless-adb-keeper/` moved away re-pinned 5555 through the app's TLS key 5 s
+after `adb usb`; the journal has `pin.tls_ok` and `pin.state listening on 5555`,
+and no `script.result` or `pin.fallback`. With the radio off, `WifiRadio` tries
+`WifiManager`, then the app key, then the optional Termux helper, and finally the
+Wi-Fi panel; the platform has no adbd endpoint while the radio is off, so the
+panel (a tap, no Termux) is the no-Termux last resort. The proof is in the PR's
+device comment.
+
 ### M5 — Ship (folded into [#6](https://github.com/MBanucu/wireless-adb-keeper/issues/6))
 
 Bump version, regenerate the screenshots that show Termux wording, tag a release,
 close #1 with the measured numbers.
+
+**Status (2026-12-01): done.** Version `1.11` / versionCode `12`; the only
+README screenshot already predates the Termux route text and carries no Termux
+wording (`docs/images/README.md`), so it stays. Release
+[`v1.11.0`](https://github.com/MBanucu/wireless-adb-keeper/releases/tag/v1.11.0)
+is published on the green `5daaa67`; the tag resolves on `origin`. This change
+closes #1.
 
 ## Adopting the extracted libraries · [#68](https://github.com/MBanucu/wireless-adb-keeper/issues/68)
 
