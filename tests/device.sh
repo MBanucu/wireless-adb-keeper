@@ -20,7 +20,7 @@
 # (`pip install phone-tools`): its `phone-prepare` is the one preflight that
 # selects, wakes, sets stay-on and unlocks the phone. It also records every run
 # through screenstream (`pip install screenstream-client` plus the pinned APK at
-# $SCREENSTREAM_APK, default tests/out/screenstream-0.6.1.apk): one MP4, the UI
+# $SCREENSTREAM_APK, default tests/out/screenstream-0.6.2.apk): one MP4, the UI
 # events, actions.jsonl and run.json. --no-record is the only opt-out. A
 # recorder that cannot start falls back to tier 1 (uiautomator dumps), prints
 # why, and the report names the tier that ran.
@@ -57,9 +57,9 @@ list_only=0
 # taking a new one. Artifacts are per-run and never removed by the runner.
 DEVICE_STATE=${DEVICE_STATE:-${DEVICE_STATE_DIR:-$root/tests/out/device-state}}
 DEVICE_ARTIFACTS=${DEVICE_ARTIFACTS:-}
-SCREENSTREAM_APK=${SCREENSTREAM_APK:-$root/tests/out/screenstream-0.6.1.apk}
-SCREENSTREAM_VERSION=${SCREENSTREAM_VERSION:-0.6.1}
-SCREENSTREAM_SHA256=${SCREENSTREAM_SHA256:-2ca2d8f44524eac1ce7bf28cef43727cea139a72ee0a8968e3d423db39413efc}
+SCREENSTREAM_APK=${SCREENSTREAM_APK:-$root/tests/out/screenstream-0.6.2.apk}
+SCREENSTREAM_VERSION=${SCREENSTREAM_VERSION:-0.6.2}
+SCREENSTREAM_SHA256=${SCREENSTREAM_SHA256:-7e579d9e6e14ba20e5ab898544121322529c95bf87b9eb1f74a2e9064e10f3f7}
 DEVICE_SCREENSTREAM_CMD=${DEVICE_SCREENSTREAM_CMD:-$suite_dir/screenstream_session.py}
 DEVICE_SCREENSTREAM_TIMEOUT=${DEVICE_SCREENSTREAM_TIMEOUT:-30}
 DEVICE_STREAM_START_TIMEOUT=${DEVICE_STREAM_START_TIMEOUT:-180}
@@ -99,7 +99,7 @@ non-zero exit stops the run with that code, and phone-prepare --restore puts
 stay-on back on the way out. The PIN never appears here.
 
 The default records the whole run with screenstream. Install the client
-(`pip install screenstream-client`) and put the 0.6.1 APK at
+(`pip install screenstream-client`) and put the 0.6.2 APK at
 $SCREENSTREAM_APK (or set SCREENSTREAM_APK). --no-record is the only opt-out;
 when the recorder cannot start the run falls back to tier 1 and says why.
 

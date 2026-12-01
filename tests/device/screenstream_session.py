@@ -25,7 +25,7 @@ verb::
 Replies, one line each on the reply FIFO, ``OK`` or ``ERR`` followed by a space
 and a one-line detail::
 
-    OK version=0.6.1 out=/path
+    OK version=0.6.2 out=/path
     OK frame=frames/check.png offset_ms=1234
     ERR screenstream start failed: ...
 
@@ -43,9 +43,9 @@ import sys
 from pathlib import Path
 
 #: The release this suite records with.  The file's SHA is checked by Run.
-PINNED_VERSION = "0.6.1"
+PINNED_VERSION = "0.6.2"
 PINNED_SHA256 = (
-    "2ca2d8f44524eac1ce7bf28cef43727cea139a72ee0a8968e3d423db39413efc"
+    "7e579d9e6e14ba20e5ab898544121322529c95bf87b9eb1f74a2e9064e10f3f7"
 )
 
 
