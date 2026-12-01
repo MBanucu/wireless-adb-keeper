@@ -35,9 +35,13 @@ assert_eq "the monitor service is running" 1 \
 # sequential write makes the newest event deterministic.
 mode_burst() {
     local mode=$1 count=$2
-    _last "content call --method set_mode --arg mode $mode (${count} parallel)"
+    _last "content call --method set_mode --arg $mode (${count} parallel)"
+    # content call's --arg is the provider's one string argument, which
+    # ControlArgs reads as the mode. `--arg mode local` made every call print
+    # the usage and return without touching the provider, so the burst left the
+    # journal at its old size while the suite still waited for 200 lines.
     dev_adb shell "for i in \$(seq 1 $count); do content call --uri '$AUTH' \
-        --method set_mode --arg mode '$mode' >/dev/null & done; wait"
+        --method set_mode --arg '$mode' >/dev/null & done; wait"
 }
 mode_burst local 105
 mode_burst auto 105
