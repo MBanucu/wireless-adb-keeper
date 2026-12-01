@@ -38,7 +38,7 @@ Neither half can be solved by the app alone:
   Termux's bionic `aapt2` (`pkg install aapt`). The wrapper pins Gradle 9.9.2
   and AGP 9.5.2, and the APK resolves `io.github.mbanucu:blackview-autostart:0.2.0`,
   `io.github.mbanucu:android-control-surface:0.4.0`,
-  `io.github.mbanucu:android-accessible-terminal:0.3.1`,
+  `io.github.mbanucu:android-accessible-terminal:0.3.2`,
   `io.github.mbanucu:termux-result:0.1.0` and
   `io.github.mbanucu:termux-run-command:0.1.0` (all Maven Central) and
   `com.github.MuntashirAkon:libadb-android:3.1.1`.
