@@ -15,7 +15,8 @@ fi
 # local.properties: a fresh checkout needs no manual edit.
 #
 # Gradle is the canonical, feature-complete build (src-pairing + libadb,
-# src-autostart + blackview-autostart). The dependency-free bootstrap is
+# src-autostart + blackview-autostart, src-control + android-control-surface,
+# src-journal + android-accessible-terminal). The dependency-free bootstrap is
 # ./build.sh, which needs no SDK configuration.
 #
 # Usage:
@@ -48,7 +49,8 @@ One-command Gradle build for Termux (and any other host).
   AAPT2=$PREFIX/bin/aapt2 tools/termux-build.sh
 
 Gradle is the canonical, feature-complete build (src-pairing + libadb,
-src-autostart + blackview-autostart). The dependency-free bootstrap is
+src-autostart + blackview-autostart, src-control + android-control-surface,
+src-journal + android-accessible-terminal). The dependency-free bootstrap is
 ./build.sh, which needs no SDK configuration.
 USAGE
 }

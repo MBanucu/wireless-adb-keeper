@@ -60,5 +60,99 @@ assert_eq "the journal is capped at exactly 200 lines" 200 "$lines"
 assert_contains "the newest journal event is a mode change" 'svc.mode' "$newest"
 assert_contains "the newest mode change is the last one written" 'auto-connect' "$newest"
 
+# ------------------------------------------------------------------ UI at 200
+# cap.sh is the natural long-journal fixture: 200 rows, so the pane has real
+# scrollback and copy-all has a fixed line count to prove against.
+newest_prefix=$(printf '%s' "$newest" | cut -c1-35)
+
+# Clear the task so a Diag page left scrolled by an earlier run cannot start
+# the scroll checks in the middle of its content. The fallback keeps older `am`
+# builds working; the suite then relies on the page starting at the top.
+_last "am start --activity-clear-task -n $PKG/.MainActivity"
+dev_adb shell am start --activity-clear-task -n "$PKG/.MainActivity" >/dev/null 2>&1 \
+    || dev_adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
+if ui_tap_until "Diag" "Diagnostics" 10000; then
+    ok_line "the Diagnostics page opens for the 200-event journal"
+else
+    _assert_fail "the Diagnostics page opens for the 200-event journal" \
+        "the Diagnostics page title" "$(ui_dump | ui_text)"
+fi
+if ui_scroll_to 'class="io.github.mbanucu.terminal.TerminalView"' 12; then
+    ok_line "the 200-event journal renders in a TerminalView"
+else
+    _assert_fail "the 200-event journal renders in a TerminalView" \
+        "a read-only terminal pane" "$(ui_dump | ui_text)"
+fi
+ui_expect_contains "the newest row follows the bottom of the 200-event journal" \
+    "$newest_prefix"
+assert_dump_absent "the 200-event journal exposes no editable field" \
+    'class="android.widget.EditText"'
+
+# Read the oldest line only now: the pane is loaded and keeps everything from
+# that load. The ring may have trimmed its oldest line between the 200-line
+# check and the page opening, but the line named here is necessarily in the
+# pane (newer than the trimmed row) or retained above it.
+oldest=$(journal | head -n 1)
+oldest_prefix=$(printf '%s' "$oldest" | cut -c1-35)
+
+found=0
+for _ in $(seq 1 30); do
+    if ui_find "$oldest_prefix" >/dev/null 2>&1; then
+        found=1
+        break
+    fi
+    ui_journal_swipe down || break
+    sleep 1
+done
+assert_eq "the oldest of the 200 events is reachable by scrolling back" 1 "$found"
+
+found=0
+for _ in $(seq 1 30); do
+    if ui_find "$newest_prefix" >/dev/null 2>&1; then
+        found=1
+        break
+    fi
+    ui_journal_swipe up || break
+    sleep 1
+done
+assert_eq "swiping back to the bottom reaches the newest event" 1 "$found"
+
+if ui_scroll_to 'text="Copy journal"' 14; then
+    ok_line "the 200-event journal has a reachable Copy journal action"
+else
+    _assert_fail "the 200-event journal has a reachable Copy journal action" \
+        "the Copy journal button" "$(ui_dump | ui_text)"
+fi
+# Read the file before and after the tap: if the service writes between the
+# read and the copy, the copied bytes still equal one of the two snapshots.
+# The hash proves copy-all returns the file, not the pane's older scrollback.
+copy_before=$(journal | tr -d '\r')
+expected_before=$(printf '%s' "$copy_before" | sha256sum | cut -d' ' -f1)
+dev_adb logcat -c >/dev/null 2>&1 || true
+ui_tap "Copy journal"
+copied=
+deadline=$(( $(date +%s) + 10 ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+    copied=$(dev_adb logcat -d 2>/dev/null | tr -d '\r' \
+        | grep -F 'journal copied:' | tail -n 1 || true)
+    [ -n "$copied" ] && break
+    sleep 1
+done
+copy_after=$(journal | tr -d '\r')
+expected_after=$(printf '%s' "$copy_after" | sha256sum | cut -d' ' -f1)
+copied_lines=$(printf '%s\n' "$copied" \
+    | sed -n 's/.*journal copied: \([0-9][0-9]*\) lines.*/\1/p')
+copied_hash=$(printf '%s\n' "$copied" \
+    | sed -n 's/.*sha256=\([0-9a-f][0-9a-f]*\).*/\1/p')
+assert_eq "copy-all returns all 200 events, not the retained history" 200 \
+    "$copied_lines"
+if [ "$copied_hash" = "$expected_before" ] || [ "$copied_hash" = "$expected_after" ]; then
+    ok_line "copy-all is byte-identical to the run-as journal"
+else
+    _assert_fail "copy-all is byte-identical to the run-as journal" \
+        "sha256 $expected_before (before) or $expected_after (after)" \
+        "sha256 ${copied_hash:-unavailable} ($copied)"
+fi
+
 keeper mode "$restore_mode" >/dev/null
 assert_eq "the previous mode is back" "$prev_mode" "$(keeper status | field mode)"

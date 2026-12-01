@@ -2,9 +2,9 @@
 # build.sh -- the dependency-free bootstrap build.
 #
 # This is the on-phone path: no Gradle, no network and no src-pairing,
-# src-autostart or src-control. It produces wifidebug.apk, which keeps the
-# Termux-backed feature set and has no libadb-android, no pairing screen, no
-# in-app DokeOS autostart grant and no control library. (Pre-0.2.0 builds
+# src-autostart, src-control or src-journal. It produces wifidebug.apk, which
+# keeps the Termux-backed feature set and has no libadb-android, no pairing
+# screen, no in-app DokeOS autostart grant and no control library. (Pre-0.2.0 builds
 # carried the local autostart walker in src/; #113 moved it to
 # io.github.mbanucu:blackview-autostart, which this build cannot resolve. Use
 # the pinned CLI from that release instead. #68 moved the uid gate, control
@@ -21,7 +21,8 @@
 # key.
 #
 # Gradle is the canonical, feature-complete build (src-pairing + libadb,
-# src-autostart + blackview-autostart, src-control + android-control-surface):
+# src-autostart + blackview-autostart, src-control + android-control-surface,
+# src-journal + android-accessible-terminal):
 #
 #     tools/termux-build.sh
 #     # -> build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk
@@ -101,5 +102,5 @@ echo "== verifying =="
 ls -lh "$PWD/wifidebug.apk"
 
 echo "== bootstrap APK: $PWD/wifidebug.apk =="
-echo "   feature set: Termux-backed, no pairing, no in-app autostart, no control surface, no dependency resolution (termux-result/termux-run-command are a vendored 0.1.0 pin)"
+echo "   feature set: Termux-backed, no pairing, no in-app autostart, no control surface, plain journal fallback, no dependency resolution (termux-result/termux-run-command are a vendored 0.1.0 pin)"
 echo "   canonical:   tools/termux-build.sh -> build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk (adds pairing, blackview-autostart and android-control-surface)"

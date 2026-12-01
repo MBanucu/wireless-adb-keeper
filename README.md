@@ -38,6 +38,7 @@ Neither half can be solved by the app alone:
   Termux's bionic `aapt2` (`pkg install aapt`). The wrapper pins Gradle 9.9.2
   and AGP 9.5.2, and the APK resolves `io.github.mbanucu:blackview-autostart:0.2.0`,
   `io.github.mbanucu:android-control-surface:0.4.0`,
+  `io.github.mbanucu:android-accessible-terminal:0.3.0`,
   `io.github.mbanucu:termux-result:0.1.0` and
   `io.github.mbanucu:termux-run-command:0.1.0` (all Maven Central) and
   `com.github.MuntashirAkon:libadb-android:3.1.1`.
@@ -75,8 +76,10 @@ APK, `./scripts/pair-local.sh 123456` pairs Termux's adb the first time, and
 and opens the Wi-Fi panel, but leaves pinning 5555, switching Wi-Fi on and the
 in-app DokeOS autostart grant to Termux or its pinned CLI; it also has no
 `android-control-surface` library, so the exported provider and receiver answer
-every control call with an explicit not-built error. The Gradle APK is the one
-with a working control surface. See [Limits](docs/limits.md).
+every control call with an explicit not-built error, and its Diag journal is a
+plain scrollable fallback rather than the Gradle APK's read-only terminal panes.
+The Gradle APK is the one with a working control surface and journal scrollback.
+See [Limits](docs/limits.md).
 
 ## Scripts and entry points
 

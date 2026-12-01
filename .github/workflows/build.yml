@@ -192,7 +192,14 @@ jobs:
             echo "the bootstrap APK contains android-control-surface classes" >&2
             exit 1
           fi
-          for component in ControlProvider ControlReceiver; do
+          # #131: the bootstrap has no android-accessible-terminal. The seam's
+          # fallback must keep working, and the journal implementation must not
+          # have been copied into src/ or dexed by build.sh.
+          if grep -q "Class descriptor.*Lio/github/mbanucu/terminal/" "$dex"; then
+            echo "the bootstrap APK contains android-accessible-terminal classes" >&2
+            exit 1
+          fi
+          for component in ControlProvider ControlReceiver JournalBridge; do
             grep -q "Class descriptor.*Lio/github/mbanucu/wirelessadbkeeper/$component;" "$dex"
           done
           # #68: the Termux result parser and intent builder are the published

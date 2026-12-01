@@ -42,6 +42,15 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   repo keeps only the method switch and its log lines in `src-control/`. The
   dependency-free bootstrap has no AAR, so the same components answer with an
   explicit not-built error there.
+- `JournalPanes` — the read-only Diagnostics journal and previous-journal
+  panes. `io.github.mbanucu:android-accessible-terminal:0.3.0` (Maven Central,
+  GPL-3.0-or-later like this app) owns the grid, scrollback, row accessibility
+  nodes and selection copy; `src-journal/JournalPanes.java` only creates a
+  `TerminalView`, appends the lines `Diag.journal()` already returns and adds
+  copy-all. The journal file remains the store. `src/JournalBridge.java` names
+  the Gradle-only class reflectively and gives the dependency-free bootstrap a
+  plain scrollable fallback, the same seam as the autostart and control
+  libraries (#131).
 - `PinnedPort` — probes `127.0.0.1:5555` every 10 seconds and, when nothing listens, asks
   Termux to run `scripts/pin-adb-port.sh` through Termux's own `RUN_COMMAND` API. All the
   decisions (when to ask, how often, whether Termux is usable) live here; the
