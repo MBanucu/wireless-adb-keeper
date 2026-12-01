@@ -247,7 +247,7 @@ from on the phone, so `tests/unit.sh` runs the suites itself and reports
 `PASS`/`FAIL` with a non-zero exit code.
 
 `.github/workflows/build.yml` runs `./gradlew checkBuildEnv probe lintDebug
-assembleDebug` on every push and pull request, on JDK 17 with the Android SDK.
+assembleDebug` on every push and pull request, on JDK 21 with the Android SDK.
 It validates the wrapper JAR (`gradle/actions/wrapper-validation`) and the
 distribution SHA-256 (`tools/check-wrapper.sh --online`). It needs no device.
 A `bootstrap` job on Ubuntu 24.04 checks the vendored tool's pin, runs
