@@ -83,8 +83,8 @@ case $cmd in
         ;;
     reverse)
         case " $* " in
-            *" --remove "*) ;;
-            *) printf '5555\n' ;;
+            *" --remove "*) rm -f "$state/reverse-5555" ;;
+            *) : > "$state/reverse-5555"; printf '5555\n' ;;
         esac
         ;;
     shell)
@@ -98,12 +98,15 @@ case $cmd in
                 printf 'pinned_port=listening on 5555}]\n'
                 ;;
             *"nc 127.0.0.1 5555"*)
-                # No listener unless the case is modelling an AVD whose adbd
-                # already owns the guest port.
-                [ "${FAKE_GUEST_5555:-0}" = 1 ] || exit 1
+                # A listener exists after our reverse, or when the case models
+                # an AVD whose adbd already owns the guest port.
+                if [ "${FAKE_GUEST_5555:-0}" = 1 ] || [ -f "$state/reverse-5555" ]; then
+                    exit 0
+                fi
+                exit 1
                 ;;
             *"/proc/net/tcp"*)
-                if [ "${FAKE_GUEST_5555:-0}" = 1 ]; then
+                if [ "${FAKE_GUEST_5555:-0}" = 1 ] || [ -f "$state/reverse-5555" ]; then
                     printf '  sl  local_address rem_address st\n'
                     printf '   0: 0100007F:15B3 00000000:0000 0A fake-listener\n'
                 fi
