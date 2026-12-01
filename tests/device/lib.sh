@@ -374,6 +374,21 @@ ui_sequence() {
 # device and the helpers below read text out of it. A check names a string, never
 # a coordinate, so a layout change is a failure of the check, not of the test.
 ui_dump() {
+    local xml
+    xml=$(_ui_dump_once) || return 1
+    # A fresh AVD shows the framework's "Allow wireless debugging on this
+    # network?" dialog when the app turns wireless debugging on. It is not the
+    # app's UI and it covers it, so every read dismisses it before returning
+    # the tree; otherwise the first assertion after a mode change sees
+    # SystemUI and fails for a reason the app cannot fix.
+    if _ui_dismiss_adb_wifi "$xml"; then
+        sleep 1
+        xml=$(_ui_dump_once) || return 1
+    fi
+    printf '%s' "$xml"
+}
+
+_ui_dump_once() {
     local out
     _last "uiautomator dump $DEVICE_UI_DUMP"
     out=$(dev_adb shell uiautomator dump "$DEVICE_UI_DUMP" 2>&1) || {
@@ -385,6 +400,28 @@ ui_dump() {
         *) printf 'uiautomator dump said: %s\n' "$out" >&2 ;;
     esac
     dev_adb exec-out cat "$DEVICE_UI_DUMP" 2>/dev/null
+}
+
+# The framework's wireless-debugging prompt, in the dump the caller already
+# has. Checking "Always allow on this network" keeps the prompt from returning
+# when the monitor toggles wireless debugging again later in the run.
+_ui_dismiss_adb_wifi() {
+    local xml=$1 node
+    case $xml in
+        *'Allow wireless debugging on this network?'*) ;;
+        *) return 1 ;;
+    esac
+    node=$(printf '%s' "$xml" | ui_nodes \
+        | grep -F -- 'resource-id="android:id/alwaysUse"' \
+        | head -n 1 || true)
+    if [ -n "$node" ]; then
+        _ui_tap_node "$node" >/dev/null 2>&1 || true
+    fi
+    node=$(printf '%s' "$xml" | ui_nodes \
+        | grep -F -- 'resource-id="android:id/button1"' \
+        | head -n 1 || true)
+    [ -n "$node" ] || return 1
+    _ui_tap_node "$node" >/dev/null 2>&1
 }
 
 # One node per line, so grep and the assertions do not depend on the dump being
@@ -421,8 +458,17 @@ ui_text() {
 # calls this directly and never writes a coordinate; the selector helpers below
 # use it only when no accessibility recorder is active.
 _ui_tap_point() {
-    local needle=$1 node bounds x1 y1 x2 y2
+    local needle=$1 node
     node=$(ui_find "$needle") || return 1
+    _ui_tap_node "$node"
+}
+
+# Tap the centre of one node line. Kept separate from the selector lookup so a
+# dialog found in a dump the caller already has is tapped without a second
+# dump (which would still contain the dialog).
+_ui_tap_node() {
+    local node=$1 bounds x1 y1 x2 y2
+    [ -n "$node" ] || return 1
     bounds=$(printf '%s' "$node" \
         | sed -n 's/.*bounds="\[\([-0-9]*\),\([-0-9]*\)\]\[\([-0-9]*\),\([-0-9]*\)\]".*/\1 \2 \3 \4/p' \
         | head -n 1)
