@@ -119,7 +119,7 @@ chmod +x ~/wireless-adb-keeper/*.sh ~/wireless-adb-keeper/*.py
 ADB_HARNESS_VENV=~/wireless-adb-keeper/tools/.venv \
     bash tools/setup-adb-harness.sh
 # ... or install the pinned extra and let scripts/discover.sh find it on PATH:
-pip install "adb-harness[mdns]==0.2.3"
+pip install "adb-harness[mdns]==0.5.0"
 ```
 
 The copy install above puts the **real** files at the app's fixed path

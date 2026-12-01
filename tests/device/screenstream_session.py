@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Host-side screenstream recorder for ``tests/device.sh``.
 
-The runner needs one long-lived ``ScreenStreamClient.run.Run``: it installs the
-pinned APK, starts the MP4 and the UI recorder, and is then marked and driven by
-the shell suites.  This process is that lifetime.  It is deliberately a tiny
-line protocol instead of a second test framework, so bash can use it without a
-JSON parser and the device-free tooling test can replace it with a fake.
+The runner needs one long-lived recording: it installs the pinned APK, starts
+the MP4 and the UI recorder, and is then marked and driven by the shell suites.
+This process is that lifetime.  It is deliberately a tiny line protocol instead
+of a second test framework, so bash can use it without a JSON parser and the
+device-free tooling test can replace it with a fake.
+
+The lifetime, the marks, the UI scripts and the frames are ``adb-harness``'s
+``capture.Session``; this file only translates the FIFO protocol to it.  Keeping
+the consumer on that API is what gives the suite one clock for marks and frames
+and one place to fix a screenstream change.
 
 The transport is two FIFOs in the run directory.  The main shell opens them as
 explicit descriptors and inherits those descriptors into every suite subshell;
@@ -16,10 +21,10 @@ bash refuses to use from a subshell.
 Requests, one per line on the request FIFO, the first space separating the
 verb::
 
-    MARK   <name>       ui_marker + the frame the mark would extract
+    MARK   <name>       one ui_marker call, kept on the recording's clock
     SEQ    <script>     one ui_sequence call (selectors, waits, taps)
     SNAP   <format>     one UI snapshot in the run directory
-    FRAME  <name>       extract a frame now (normally STOP does the failures)
+    FRAME  <name>       extract a frame when STOP finalises
     STOP   -            finalise, pull the UI files and the MP4, restore
 
 Replies, one line each on the reply FIFO, ``OK`` or ``ERR`` followed by a space
@@ -37,12 +42,14 @@ exit code is 0 for a normal stop and 3 when the run could not start at all.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
 from pathlib import Path
 
-#: The release this suite records with.  The file's SHA is checked by Run.
+#: The release this suite records with.  The file's SHA is checked by the
+#: helper's pin as well, so a different APK is refused rather than recorded.
 PINNED_VERSION = "0.6.2"
 PINNED_SHA256 = (
     "7e579d9e6e14ba20e5ab898544121322529c95bf87b9eb1f74a2e9064e10f3f7"
@@ -59,7 +66,7 @@ def _reply(reply, ok: bool, detail: object = "") -> None:
 
 
 def _safe(name: str) -> str:
-    # The same mapping Run.mark_frame uses for frames/<mark>.png.  Keeping it
+    # The same mapping screenstream uses for frames/<mark>.png.  Keeping it
     # here lets the shell print the eventual path before the MP4 is final.
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("._")
     return cleaned or "frame"
@@ -117,36 +124,38 @@ def main(argv: list[str] | None = None) -> int:
 def _serve(args, requests, replies) -> int:
     out = Path(args.out)
     try:
-        from screenstream_client.run import (  # type: ignore[import-not-found]
-            FrameError,
-            GestureError,
-            Run,
-        )
+        from adb_harness import capture  # type: ignore[import-not-found]
     except Exception as failed:  # noqa: BLE001 - the reason is the answer
-        _reply(replies, False, "screenstream-client is not installed: %s" % failed)
+        _reply(replies, False, "adb-harness is not installed: %s" % failed)
         return 3
 
-    apk = args.apk or os.environ.get("SCREENSTREAM_APK") or None
-    run = Run(
-        out=out,
-        serial=args.serial or None,
+    apk = args.apk or os.environ.get("SCREENSTREAM_APK") or ""
+    # adb-harness reads ADB from the environment; the shell passes the adb it
+    # already resolved, which may be a path rather than the one on PATH.
+    os.environ["ADB"] = args.adb
+    session = capture.Session(
+        dir=out,
+        serial=args.serial or "",
+        source="stream",
         apk=apk,
-        version=args.version,
-        sha256=args.sha256,
-        record=True,
-        ui_record=True,
-        adb=args.adb,
+        apk_version=args.version,
+        apk_sha256=args.sha256,
+        ui=True,
         timeout=args.timeout,
+        on_note=lambda line: print("screenstream session: %s" % line,
+                                   file=sys.stderr, flush=True),
     )
     started = False
+    pending_frames: list[str] = []
     try:
         try:
-            run.start()
+            session.start()
         except BaseException as failed:  # noqa: BLE001 - report, then restore
             _reply(replies, False, "screenstream start failed: %s" % failed)
             return 3
         started = True
-        _reply(replies, True, "version=%s out=%s" % (run.version, out))
+        version = (session.state.get("screenstream") or {}).get("version")
+        _reply(replies, True, "version=%s out=%s" % (version or args.version, out))
 
         for raw in requests:
             line = raw.rstrip("\n")
@@ -156,72 +165,66 @@ def _serve(args, requests, replies) -> int:
             command = command.upper()
             try:
                 if command == "MARK":
-                    mark = run.mark(payload)
+                    mark = session.mark(payload)
                     relative = "frames/" + _safe(payload) + ".png"
                     offset = "" if mark.offset_ns is None else (
                         " offset_ms=%d" % (mark.offset_ns // 1_000_000))
                     _reply(replies, True, "frame=%s%s" % (relative, offset))
                 elif command == "SEQ":
-                    action = run.sequence(payload)
+                    action = session.sequence(payload)
                     _reply(replies, True, "result=%s" % (
                         "ok" if action.result in (None, 0) else action.result))
                 elif command == "SNAP":
-                    path = run.snapshot(payload or "json")
-                    _reply(replies, True, "path=%s" % path.name)
+                    path = session.snapshot(payload or "json")
+                    _reply(replies, True, "path=%s" % Path(path).name)
                 elif command == "FRAME":
-                    path = run.mark_frame(payload)
-                    _reply(replies, True, "path=%s" % path.name)
+                    pending_frames.append(payload)
+                    _reply(replies, True,
+                           "path=frames/%s.png" % _safe(payload))
                 elif command == "STOP":
                     break
                 else:
                     _reply(replies, False, "unknown command: %s" % command)
-            except GestureError as failed:
-                _reply(replies, False, "%s failed: %s" % (
-                    getattr(failed.action, "instruction", command),
-                    failed))
-            except FrameError as failed:
-                ref = failed.ref
-                hint = "" if ref is None else " at %.3f s" % ref.file_seconds
-                _reply(replies, False, "%s%s" % (failed, hint))
             except Exception as failed:  # noqa: BLE001 - keep the session alive
                 _reply(replies, False, "%s: %s" % (
                     failed.__class__.__name__, failed))
     finally:
-        try:
-            run.stop(raise_errors=False)
-        except Exception as failed:  # noqa: BLE001 - still try the frames
-            if started:
-                _reply(replies, False, "screenstream stop failed: %s" % failed)
         if not started:
             return 3
-        _extract_failures(run, out)
+        try:
+            recording = session.stop()
+        except Exception as failed:  # noqa: BLE001 - still try the frames
+            _reply(replies, False, "screenstream stop failed: %s" % failed)
+            return 0
+        _extract_frames(recording, out, pending_frames)
         details = ["out=%s" % out]
+        try:
+            document = json.loads((out / "run.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            document = {}
+        artifacts = document.get("artifacts") or {}
         for key in ("mp4", "timeline", "index", "events", "actions"):
-            value = run.run.get("artifacts", {})
-            if key == "mp4":
-                value = value.get("mp4")
-            elif key == "timeline":
-                value = value.get("timeline")
+            if key in ("mp4", "timeline"):
+                value = artifacts.get(key)
             else:
-                value = (value.get("ui") or {}).get(key)
+                value = (artifacts.get("ui") or {}).get(key)
             if value:
                 details.append("%s=%s" % (key, value))
-        details.append("marks=%d" % len(run.marks))
-        details.append("gestures=%d" % len(run.run.get("gestures", [])))
-        if run.run.get("state"):
-            details.append("state=%s" % run.run["state"])
-        restored = (run.run.get("restore") or {}).get("restored")
+        details.append("marks=%d" % len(document.get("marks") or []))
+        details.append("gestures=%d" % len(document.get("gestures") or []))
+        if document.get("state"):
+            details.append("state=%s" % document["state"])
+        restored = (document.get("restore") or {}).get("restored")
         details.append("restored=%s" % ("true" if restored else "false"))
         _reply(replies, True, " ".join(details))
     return 0
 
 
-def _extract_failures(run, out: Path) -> None:
-    """Extract the frame named by every failed check, after the MP4 is pulled.
+def _extract_frames(recording, out: Path, pending) -> None:
+    """Extract the frame named by every failed check and queued FRAME.
 
-    ``Run.stop`` writes ``run.json`` before it returns, so a frame recorded here
-    updates the same index.  A missing ffmpeg is not fatal: the offset is still
-    in ``run.json`` and the shell already printed the candidate path.
+    The recording has already mapped each mark to a video time, so this is the
+    one extractor; a missing ffmpeg is evidence, not a verdict.
     """
     # artifact_failure writes into DEVICE_ARTIFACTS, which is the parent of the
     # screenstream directory; a caller may also point the session straight at
@@ -229,18 +232,21 @@ def _extract_failures(run, out: Path) -> None:
     names = out / "failure-marks"
     if not names.is_file():
         names = out.parent / "failure-marks"
-    if not names.is_file():
-        return
+    failed: list[str] = []
+    if names.is_file():
+        failed = names.read_text(encoding="utf-8", errors="replace").splitlines()
+    wanted = failed + list(pending)
     seen: set[str] = set()
-    for line in names.read_text(encoding="utf-8", errors="replace").splitlines():
-        name = line.strip()
+    for name in wanted:
+        name = name.strip()
         if not name or name in seen:
             continue
         seen.add(name)
+        target = out / "frames" / (_safe(name) + ".png")
         try:
-            run.mark_frame(name)
-        except Exception as failed:  # noqa: BLE001 - evidence, not a verdict
-            print("frame: %s: %s" % (name, _one_line(failed)), file=sys.stderr,
+            recording.frame(name, target)
+        except Exception as failure:  # noqa: BLE001 - evidence, not a verdict
+            print("frame: %s: %s" % (name, _one_line(failure)), file=sys.stderr,
                   flush=True)
 
 

@@ -250,17 +250,17 @@ dependencies and are adopted.
 
 | piece | state |
 | --- | --- |
-| mDNS discovery: `adb-mdns.py` → `adb-connect` | **done.** `adb-harness[mdns]==0.2.3` is pinned in `tools/requirements.txt`; `scripts/discover.sh` runs it from `tools/.venv` or `PATH`. `scripts/scan_ports.py` stays until adb-harness grows the TCP-table/loopback scan fallback. `tools/check-adb-harness.sh` fails if a zeroconf browser or `adb-mdns.py` comes back. |
+| mDNS discovery: `adb-mdns.py` → `adb-connect` | **done.** `adb-harness[mdns]==0.5.0` is pinned in `tools/requirements.txt`; `scripts/discover.sh` runs it from `tools/.venv` or `PATH`. `scripts/scan_ports.py` stays until adb-harness grows the TCP-table/loopback scan fallback. `tools/check-adb-harness.sh` fails if a zeroconf browser or `adb-mdns.py` comes back. |
+| recorded device suite: `screenstream_session.py` → `capture.Session` | **done.** `tests/device/screenstream_session.py` is only the FIFO protocol; the recording, marks, selector actions, snapshots and failure frames come from adb-harness `capture.Session`, so the suite and the library share one clock. |
 | `TermuxResult` / `TermuxResultService` → `termux-run-command` | **done.** `io.github.mbanucu:termux-result:0.1.0` and `io.github.mbanucu:termux-run-command:0.1.0` are pinned in `gradle/libs.versions.toml`. `PinnedPort.askTermux` builds the intent through `TermuxCommand` and `TermuxResultService` parses the bundle with the library; the pin-specific freshness/fallback decisions (`RESULT_FRESH_MS`, `FALLBACK_MS`, `noteProbeFallback`) stay in `PinnedPort`. The dependency-free `build.sh` dexes the byte-identical vendored pin under `third_party/termux-libs`, so Termux pinning still works without Gradle; `tools/termux-libs-test.sh` and `verifyVendoredTermux` fail if the copies drift. |
 | `ControlProvider` / `ControlReceiver` / `ControlToken` → `android-control-surface` | **done.** `io.github.mbanucu:android-control-surface:0.4.0` is pinned in `gradle/libs.versions.toml`; `src-control/ControlSurfaceImpl.java` keeps only the method switch and its log lines. The `--method` names, replies and `scripts/keeperctl.sh` output are unchanged, and `tools/control-surface-guard.sh` fails if a local token/gate/`--extra` parser comes back. |
 | `build.sh` → `termux-apkbuild` | **blocked on a release.** The Gradle path stays untouched. |
 | CI guard for raw `RUN_COMMAND_` strings and `ContentProvider` CRUD stubs | still open; this slice adds only the mDNS guard. |
 
-`adb-harness` 0.2.3 is the newest PyPI release and predates its documented
-0/1/2/3 exit-code table (it only distinguishes 0 and 1). `scripts/discover.sh` branches
-on the full table when the installed version supports it and treats the older
-`1` as "nothing advertised" after checking for a missing prerequisite, so
-pinning 0.2.3 now does not block a later bump.
+`scripts/discover.sh` still accepts an installed 0.2.3, which predates the
+documented 0/1/2/3 exit-code table (it only distinguishes 0 and 1): it treats
+that older `1` as "nothing advertised" after checking for a missing
+prerequisite. The pin is 0.5.0, which speaks the full table.
 
 ## Out of scope
 
