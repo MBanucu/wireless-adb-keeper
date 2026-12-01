@@ -172,7 +172,7 @@ jobs:
           test -f wifidebug.apk
           "$SDK/build-tools/35.0.0/apksigner" verify --verbose wifidebug.apk
           "$SDK/build-tools/35.0.0/aapt2" dump badging wifidebug.apk \
-            | grep "versionCode='11'" > /dev/null
+            | grep "versionCode='12'" > /dev/null
           unzip -l wifidebug.apk | grep -E 'classes\.dex|AndroidManifest\.xml'
           # #113: the bootstrap has no AAR, so the library's accessibility
           # service must not be declared. A present one would mean the walk was

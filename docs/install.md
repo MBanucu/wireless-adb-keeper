@@ -107,12 +107,12 @@ it.)
 The only Termux script the app may run is `wifi-on.sh`, and only for the
 **Turn Wi-Fi on** button when the app's trusted TLS key cannot take the request
 (an unpaired install or the dependency-free APK). It lives at the app's fixed
-path, `~/wireless-adb-keeper/wifi-on.sh`; the app never runs a pin script.
+runtime path under Termux's home; the app never runs a pin script.
 
 ```bash
 mkdir -p ~/wireless-adb-keeper
 cp scripts/wifi-on.sh ~/wireless-adb-keeper/
-chmod +x ~/wireless-adb-keeper/wifi-on.sh
+chmod +x ~/wireless-adb-keeper/*.sh
 ```
 
 The helper needs a working `adb` client and a serial: it tries the pinned
