@@ -444,26 +444,32 @@ cannot reproduce a Termux aapt2 failure.
 ### Registering the phone runner
 
 The phone is both the host and the target, so the runner must not need a device
-or a cable. Termux can run the standard Linux arm64 runner:
+or a cable. A bare Termux shell cannot run the standard Linux arm64 runner as
+it comes: the listener and its bundled node are glibc binaries, `config.sh`
+stops at the missing `ldd`/`ldconfig`, and .NET refuses a runner whose parent
+directories (`/data`) Android makes unreadable. `MBanucu/termux-actions-runner`
+solves all three with a patched glibc loader plus shims and a proot fake root;
+do not call `./config.sh` or `./run.sh` directly.
 
 ```bash
-pkg install openjdk-21 gradle git curl aapt
-mkdir -p ~/actions-runner && cd ~/actions-runner
-# Take the current linux-arm64 release from
-# https://github.com/actions/runner/releases (no version is pinned here).
-runner_version=2.x.y
-curl -fsSLO "https://github.com/actions/runner/releases/download/v${runner_version}/actions-runner-linux-arm64-${runner_version}.tar.gz"
-tar xzf "actions-runner-linux-arm64-${runner_version}.tar.gz"
-./config.sh --url https://github.com/MBanucu/wireless-adb-keeper \
-    --token <runner-token> --labels self-hosted,termux
-./run.sh
+pkg install openjdk-21 gradle git curl aapt gh
+git clone https://github.com/MBanucu/termux-actions-runner
+cd termux-actions-runner
+bash scripts/setup.sh
+bash scripts/register.sh MBanucu/wireless-adb-keeper
+bash scripts/start.sh
 ```
 
-Set `ANDROID_HOME="$HOME/android-sdk"` (or create `local.properties`) for the
-runner user, and keep the aapt2 override in `~/.gradle/gradle.properties`. Start the
-runner from Termux's boot scripts or a `tmux`/`sv` service if it should survive
-a reboot; GitHub only sees it while it is running. Then set the repository
-variable:
+`register.sh` calls `Runner.Listener configure` directly, which is why the
+`config.sh` dependency check never runs. Labels default to
+`self-hosted,termux,android-arm64`; this workflow asks for the first two.
+`setup.sh` writes `.env` with `ANDROID_HOME`/`JAVA_HOME`; edit it for the
+machine, and keep the aapt2 override in `~/.gradle/gradle.properties`. The
+repository's `scripts/start.sh` takes a wake lock and records a pid, and its
+README describes the Termux:Boot entry for surviving a reboot. The runner
+registered for this project is `xplore2-wak` (`self-hosted,Linux,ARM64,termux`).
+
+Then set the repository variable:
 
 ```bash
 gh variable set TERMUX_RUNNER_ENABLED --body true
@@ -472,6 +478,19 @@ gh variable set TERMUX_RUNNER_ENABLED --body true
 The job is deliberately not enabled by default: a self-hosted runner on a public
 repository is a trust decision, and a missing runner would otherwise leave the
 job queued forever.
+
+### First green on-device run
+
+On 2026-12-01, [run 46597708358](https://github.com/MBanucu/wireless-adb-keeper/actions/runs/46597708358)
+on `62d4449` completed all three jobs, including `termux` (`142470879060`):
+
+- `OFFLINE=0 tools/termux-build.sh lintDebug assembleDebug` — `checkBuildEnv`
+  passed and Gradle finished `BUILD SUCCESSFUL in 2m 10s` on the phone;
+- `bash tests/unit.sh` — 29 suites, 1013 assertions, all passing on the phone's
+  JDK 17;
+- `bash build.sh` — `wifidebug.apk`, 283027 bytes, signed and verified;
+- both APKs uploaded as the `termux-apks` artifact; the canonical debug APK is
+  9432709 bytes.
 
 ## Troubleshooting
 
