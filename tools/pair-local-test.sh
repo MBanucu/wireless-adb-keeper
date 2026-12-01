@@ -18,13 +18,13 @@ done
 
 # The fake adb-connect stands in for adb-harness on PATH, so discovery finds
 # the state files rather than the real zeroconf browser. It prints the same
-# lines the installed 0.2.3 CLI does.
+# lines the installed 0.5.0 CLI does.
 cat > "$WORK/bin/adb-connect" <<'FAKE_ADB_CONNECT'
 #!/bin/sh
 set -u
 state=${FAKE_STATE:?}
 case " $* " in
-    *" --version "*) echo "adb-connect 0.2.3-fake"; exit 0 ;;
+    *" --version "*) echo "adb-connect 0.5.0-fake"; exit 0 ;;
 esac
 if [ "${FAKE_NO_ZEROCONF:-}" = 1 ]; then
     echo "python-zeroconf is missing: pip install zeroconf" >&2

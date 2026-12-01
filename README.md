@@ -54,7 +54,7 @@ Neither half can be solved by the app alone:
   `io.github.mbanucu:termux-result:0.1.0` and
   `io.github.mbanucu:termux-run-command:0.1.0` (all Maven Central) and
   `com.github.MuntashirAkon:libadb-android:3.1.1`.
-- For the watchdog: `python3`, `adb-harness[mdns]==0.2.3` (optional; enables
+- For the watchdog: `python3`, `adb-harness[mdns]==0.5.0` (optional; enables
   mDNS discovery — `bash tools/setup-adb-harness.sh`), `termux-wake-lock`
   (Termux:API not required for the lock itself; the `termux-wake-lock` binary ships
   with Termux).

@@ -83,8 +83,8 @@ discover_mdns_available() {
 }
 
 # discover_mdns_version: what the browser is, and which exit-code contract it
-# speaks. PyPI 0.2.3 predates the documented 0/1/2/3 table and only exits 0 on
-# success and 1 on a failure; say so instead of pretending the codes differ.
+# speaks. An old 0.2.3 predates the documented 0/1/2/3 table and only exits 0
+# on success and 1 on a failure; say so instead of pretending the codes differ.
 discover_mdns_version() {
     local cmd out
     cmd=$(discover_mdns_command)
