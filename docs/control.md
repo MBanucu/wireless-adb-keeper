@@ -219,20 +219,22 @@ Measured on this phone (Android 15, unrooted):
 
 | event | 5555 closed → reachable |
 | --- | --- |
-| monitor service running: Wi-Fi back, wireless debugging re-enabled, `adb usb`, or adbd dying | typically ≤ ~16 s; up to ~31 s if the close follows a Termux ask inside the 30 s window (10 s probe, a check 15 s after a network/ensure event, ~1 s script) |
+| monitor service running: Wi-Fi back, wireless debugging re-enabled, `adb usb`, or adbd dying | typically ≤ ~16 s; up to ~31 s if the close follows an ask inside the 30 s window (10 s probe, a recheck 15 s after a closed result, ~1 s TLS request) |
 | reboot, without touching anything | ≈ 60 s after `sys.boot_completed` (boot receiver → ask → `tcpip`) |
 
-The first check after the service starts runs 8 s in. The monitor's checks ask Termux at
-most once per 30 s, so a close that follows an ask inside that window waits for the
-window to pass (≤ ~31 s); `scripts/keeper.sh pin` and the button ask immediately. After a closed
-result the port is probed once more 15 s later; that is when `pinned_port=` catches up,
-so the status line can lag the port by up to 15 s.
-The 10 s probe interval is what keeps the no-event case inside #5's ≤ 30 s target; the
-probe is a loopback connect, and the 30 s window still limits what Termux is asked to do.
+The first check after the service starts runs 8 s in. PinnedPort asks the app's
+TLS client at most once per 30 s, so a close that follows an ask inside that
+window waits for the window to pass (≤ ~31 s); `scripts/keeper.sh pin` and the
+button ask immediately. After a closed result the port is probed once more 15 s
+later; that is when `pinned_port=` catches up, so the status line can lag the
+port by up to 15 s.
+The 10 s probe interval is what keeps the no-event case inside #5's ≤ 30 s
+target; the probe is a loopback connect, and the 30 s window keeps a stuck adbd
+from being hammered.
 
-The Termux script itself takes about a second once it has a serial to talk to. Pinning
-survives the keeper re-enabling wireless debugging: adbd restarts with a fresh TLS port
-*and* keeps listening on 5555 (measured: TLS 46015 and 5555 listening at the same time).
+Pinning survives the keeper re-enabling wireless debugging: adbd restarts with a
+fresh TLS port *and* keeps listening on 5555 (measured: TLS 46015 and 5555
+listening at the same time).
 
 Caveats:
 
