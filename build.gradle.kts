@@ -534,10 +534,11 @@ dependencies {
     // dependencies and classes.jar has no kotlin.* classes, so unlike
     // blackview-autostart it needs no exclusion.
     implementation(libs.android.control.surface)
-    // The read-only terminal view for the Diag journal panes. 0.3.0's POM and
+    // The read-only terminal view for the Diag journal panes. 0.3.1's POM and
     // Gradle module declare no runtime dependencies; it is GPL-3.0-or-later,
-    // matching this app's LICENSE. Gradle-only: build.sh uses JournalBridge's
-    // fallback instead of resolving it.
+    // matching this app's LICENSE. 0.3.1 names the host node by its resource id
+    // so UiAutomator can find the pane. Gradle-only: build.sh uses
+    // JournalBridge's fallback instead of resolving it.
     implementation(libs.android.accessible.terminal)
     // Termux's RUN_COMMAND extras, PendingIntent and result bundle. Unlike the
     // control surface these are also used by build.sh, which compiles src/

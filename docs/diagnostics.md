@@ -232,7 +232,7 @@ actions on the pane, copies just the selected range and leaves copy-all alone.
 ## The read-only journal panes
 
 The canonical Gradle APK renders the current journal and the kept previous
-build with `io.github.mbanucu:android-accessible-terminal:0.3.0` in `src-journal/`.
+build with `io.github.mbanucu:android-accessible-terminal:0.3.1` in `src-journal/`.
 The view is created by `JournalBridge`, which names the Gradle-only class
 reflectively so `build.sh` still compiles `src/` alone. The dependency-free
 bootstrap keeps the same journal data but falls back to a plain scrollable text
