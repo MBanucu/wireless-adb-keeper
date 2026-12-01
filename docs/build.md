@@ -15,7 +15,7 @@ There are two builds, and the difference is a contract, not an accident:
 | build | command | APK | feature set | needs |
 | --- | --- | --- | --- | --- |
 | **Gradle (canonical)** | `tools/termux-build.sh` | `build-gradle/outputs/apk/debug/wireless-adb-keeper-debug.apk` | Termux path, pairing (`src-pairing`, `libadb-android`), in-app DokeOS autostart (`src-autostart`, `blackview-autostart`), the full control surface (`src-control`, `android-control-surface`) and the read-only journal panes (`src-journal`, `android-accessible-terminal`) | JDK 17+, Android SDK 35, Termux `aapt2` |
-| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only, with the published Termux parser/intent from the vendored 0.1.0 pin: no dependency resolution, no native library, no pairing, no in-app autostart, no control library (provider/receiver answer an explicit not-built error), and a plain scrollable journal fallback instead of the terminal panes | the vendored `third_party/termux-apkbuild` and `third_party/termux-libs`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
+| bootstrap | `./build.sh` | `wifidebug.apk` | Termux path only, with the published Termux parser/intent from the vendored 0.1.0 pin for the optional Wi-Fi helper: no dependency resolution, no native library, no pairing, no pin transport (cannot pin 5555), no in-app autostart, no control library (provider/receiver answer an explicit not-built error), and a plain scrollable journal fallback instead of the terminal panes | the vendored `third_party/termux-apkbuild` and `third_party/termux-libs`, JDK 17+ and an Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`) |
 
 Gradle is canonical because it is the complete app. `build.sh` remains the
 dependency-free bootstrap: it must keep working with no network, no Gradle and
@@ -62,8 +62,9 @@ byte-identical copies from `third_party/termux-libs` on the javac classpath and
 in the dex. (It unpacks both into one throwaway jar first: the pinned
 `termux-apkbuild` 1.2.1 joins repeated `--classpath` entries with `:`, which
 `d8` 8.6 reads as a single missing file. The vendored jars are not modified.)
-This is the one library the bootstrap needs for a real feature — pinning — so
-it cannot be a not-built stub. The copies are a vendored pin, not a fork:
+This is the one library the bootstrap needs for a real feature — the optional
+Wi-Fi-on helper — so it cannot be a not-built stub. The copies are a vendored
+pin, not a fork:
 nothing in `src/` duplicates the parser or the intent extras.
 
 To re-vendor, check out the tag next to this checkout and copy over the pinned

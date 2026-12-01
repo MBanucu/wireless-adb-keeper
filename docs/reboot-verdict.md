@@ -134,8 +134,8 @@ never turns missing evidence into a pass or a failure.
   - an active suggestion (`status 0`) or `wifi.suggest.added`/`wifi.suggest.job`.
 - No boot-critical failure appears after that boot marker — and nothing from
   the previous-install journal section counts. Codes:
-  `svc.start_failed`, `svc.start_refused`, `pin.script_failed`,
-  `pin.run_refused`, `pin.port_closed`, `wifi.suggest.decrypt_failed`,
+  `svc.start_failed`, `svc.start_refused`, `pin.tls_failed`,
+  `wifi.suggest.decrypt_failed`,
   `wifi.suggest.no_password`, `wifi.suggest.build_failed`,
   `wifi.suggest.refused`, `wifi.secret.undecryptable`.
 

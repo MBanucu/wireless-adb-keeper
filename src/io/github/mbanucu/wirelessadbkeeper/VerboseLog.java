@@ -22,7 +22,7 @@ public final class VerboseLog {
 
     /** The one event written when the window ends by itself. */
     public static final String EXPIRED = "diag.verbose.expired";
-    /** One per port probe: port state, Termux state and what the probe did. */
+    /** One per port probe: port state and what the probe did. */
     public static final String PIN = "diag.verbose.pin";
     /** One per Wi-Fi-on attempt, naming the client that took it. */
     public static final String WIFI = "diag.verbose.wifi";

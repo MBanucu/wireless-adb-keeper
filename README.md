@@ -3,9 +3,11 @@
 ![Three panels: the ongoing Wireless ADB Keeper notification from an earlier build (before the route and port text), Developer options with "Use wireless debugging" on, and a terminal where adb devices answers 192.168.77.x:5555 device](docs/images/notification-and-pinned-port.png)
 
 Keeps Android **wireless debugging** enabled while Wi-Fi is connected, auto-reconnects
-to a chosen Wi-Fi network (silently, via a network suggestion), keeps a Termux-side
-watchdog attached to adbd even though adbd changes port every time it restarts, and
-**pins adbd to a fixed TCP port (5555)** so `adb connect <phone>:5555` keeps working.
+to a chosen Wi-Fi network (silently, via a network suggestion), and **pins adbd to a
+fixed TCP port (5555)** so `adb connect <phone>:5555` keeps working even though adbd
+changes port every time it restarts. The Gradle build pins with its own paired ADB
+key; Termux is optional and is used only for the Wi-Fi radio-on helper and the
+separate on-phone watchdog.
 
 The ongoing notification names the route a laptop can use, such as
 `192.168.77.232:5555` once the pinned port is listening, plus adbd's TLS state.
@@ -14,12 +16,13 @@ The collapsed text stays short: the route and `TLS 46015` (or `TLS off`,
 with the SSID when Location allows it, USB tether, hotspot, Ethernet and
 loopback — then the two ports as `5555 listening · TLS 46015` and the
 ready-to-paste `adb connect` line, so the shade answers "what do I type?"
-without opening the Status page. A closed 5555 carries the pin script's own
-reason under the ports line. The TLS port comes from the framework
+without opening the Status page. A closed 5555 carries the app's pin state under
+the ports line. The TLS port comes from the framework
 `NsdManager` and is only shown after a loopback connection answers; it is not a
 stale mDNS record.
 
-Built for unrooted devices where `adb` runs from Termux on the phone itself.
+Built for unrooted devices. The Gradle APK needs no Termux; Termux can still act
+as the adb host on the phone itself.
 
 ## Why
 
@@ -34,9 +37,13 @@ Neither half can be solved by the app alone:
 | Re-enable wireless debugging | the app (`WRITE_SECURE_SETTINGS`) | Termux cannot write secure settings |
 | Reconnect to Wi-Fi silently | the app (`WifiNetworkSuggestion`) | — |
 | Run `adb connect` | Termux, or the app's own client for the pin | the bootstrap APK has no adb client |
-| Learn adbd's port | app: `NsdManager` mDNS, then local listening ports; Termux fallback | adbd's port is not exposed in any property |
-| Pin adbd to port 5555 | app: `tcpip:5555` over its own trusted TLS key; Termux fallback | only a client whose key adbd already accepts can send the service request |
-| Turn the Wi-Fi radio on | app: `shell:svc wifi enable` over the trusted TLS key; Termux fallback | Android 10+ forbids `WifiManager.setWifiEnabled` for apps |
+| Learn adbd's port | app: `NsdManager` mDNS, then local listening ports | adbd's port is not exposed in any property |
+| Pin adbd to port 5555 | app: `tcpip:5555` over its own trusted TLS key (Gradle APK) | only a client whose key adbd already accepts can send the service request; the bootstrap APK has no client and cannot pin |
+| Turn the Wi-Fi radio on | app: `shell:svc wifi enable` over the trusted TLS key; optional Termux helper; Wi-Fi panel | Android 10+ forbids `WifiManager.setWifiEnabled` for apps |
+
+Port 5555 is adbd's legacy `tcpip` mode: its ADB RSA authentication is not
+encrypted, so the pinned port carries cleartext over the local network. Treat it
+as trusted-LAN only; adbd's wireless-debugging TLS port remains encrypted.
 
 ## Requirements
 
@@ -54,6 +61,9 @@ Neither half can be solved by the app alone:
   `io.github.mbanucu:termux-result:0.1.0` and
   `io.github.mbanucu:termux-run-command:0.1.0` (all Maven Central) and
   `com.github.MuntashirAkon:libadb-android:3.1.1`.
+- Optional Wi-Fi-on helper: Termux from F-Droid/GitHub with
+  `allow-external-apps=true` and the `RUN_COMMAND` grant. Pinning does not need
+  Termux; without the helper the app opens the Wi-Fi panel.
 - For the watchdog: `python3`, `adb-harness[mdns]==0.5.0` (optional; enables
   mDNS discovery — `bash tools/setup-adb-harness.sh`), `termux-wake-lock`
   (Termux:API not required for the lock itself; the `termux-wake-lock` binary ships
@@ -85,13 +95,13 @@ you (the canonical Gradle APK uses `blackview-autostart`; see
 With no laptop at all, stay inside Termux: `./build.sh` builds the dependency-free
 APK, `./scripts/pair-local.sh 123456` pairs Termux's adb the first time, and
 `./scripts/adb-keepalive.sh` keeps the connection. That APK keeps wireless debugging on
-and opens the Wi-Fi panel, but leaves pinning 5555, switching Wi-Fi on and the
-in-app DokeOS autostart grant to Termux or its pinned CLI; it also has no
-`android-control-surface` library, so the exported provider and receiver answer
-every control call with an explicit not-built error, and its Diag journal is a
-plain scrollable fallback rather than the Gradle APK's read-only terminal panes.
-The Gradle APK is the one with a working control surface and journal scrollback.
-See [Limits](docs/limits.md).
+and can switch Wi-Fi on through the optional Termux helper or the panel; it has
+no adb client, so it cannot pin 5555 and leaves that to the Gradle APK. It also
+has no `android-control-surface` library, so the exported provider and receiver
+answer every control call with an explicit not-built error, and its Diag journal
+is a plain scrollable fallback rather than the Gradle APK's read-only terminal
+panes. The Gradle APK is the one with a working control surface and journal
+scrollback. See [Limits](docs/limits.md).
 
 ## Scripts and entry points
 

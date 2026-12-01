@@ -6,10 +6,14 @@
 
 
 - The app cannot reconnect ADB; that is Termux's job (see the table in the [README](../README.md#why)).
-- Pinning 5555 and switching Wi-Fi on need either the app's paired key (Gradle build)
-  or Termux. The dependency-free `build.sh` APK has no in-app TLS client, so it always
-  needs Termux for those two actions; without either it still keeps wireless debugging
-  on and can open the Wi-Fi panel.
+- Pinning 5555 needs the app's paired key, so only the Gradle APK can do it. The
+  dependency-free `build.sh` APK has no adb client and reports that it cannot
+  pin. Switching Wi-Fi on uses the app's paired key when available, the optional
+  Termux `wifi-on.sh` helper, or the Wi-Fi panel; a phone with none of the first
+  two still keeps wireless debugging on.
+- The pinned 5555 port uses adbd's legacy `tcpip` mode: authentication is the
+  unencrypted ADB RSA exchange, so the connection is cleartext. Use it on a
+  trusted LAN only; adbd's wireless-debugging TLS port stays encrypted.
 - In-app DokeOS autostart granting belongs to the Gradle APK, which bundles
   `io.github.mbanucu:blackview-autostart:0.2.0`. The dependency-free `build.sh`
   APK has no AAR and no screen walk: `content call --method autostart` says so
@@ -33,8 +37,8 @@
   `io.github.mbanucu:termux-run-command:0.1.0`. The Gradle APK resolves them
   from Maven Central; the dependency-free `build.sh` APK takes its result
   parsing and intent building from byte-identical copies vendored under
-  `third_party/termux-libs`, so pinning keeps working with no network. Those
-  copies are pinned by `VERSION` and `SHA256SUMS`;
+  `third_party/termux-libs`, so the optional Wi-Fi helper keeps working with no
+  network. Those copies are pinned by `VERSION` and `SHA256SUMS`;
   [Build](build.md#updating-the-vendored-termux-libraries) is the update
   procedure. Do not edit them in place.
 - `WifiNetworkSpecifier` (local-only mode) always needs a tap. Both modes need the saved
@@ -50,9 +54,8 @@
   only after a loopback connection answers it. mDNS can outlive adbd, so the
   port is re-probed every 10 s and dropped when it stops answering; an
   advertisement that is not yet verified shows `TLS unverified`. The pinned 5555
-  word comes from the existing `PinnedPort` probe, not from a script's older
-  RESULT. Both are display text: they do not make a port reachable that adbd is
-  not listening on.
+  word comes from the existing `PinnedPort` probe. Both are display text: they
+  do not make a port reachable that adbd is not listening on.
 - While the pairing screen is open, the monitor pauses its mDNS resolves so
   `adb pair` owns the framework listener. The TLS port can therefore stay
   `TLS unknown` or on its last state for those seconds; it resolves again on the

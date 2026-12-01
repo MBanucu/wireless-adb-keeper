@@ -179,10 +179,11 @@ hold; an ordinary app's broadcast is refused.
 ## Script result contract
 
 The app asks Termux for the execution result with the
-`com.termux.RUN_COMMAND_PENDING_INTENT` extra (Termux >= 0.109). Every script the
-app runs ends with one machine-readable line on stdout, `RESULT key=value ...`;
-values are single tokens separated by whitespace, and the last `RESULT` line
-wins if a script prints more than one.
+`com.termux.RUN_COMMAND_PENDING_INTENT` extra (Termux >= 0.109). The only script
+the app still runs is the optional `wifi-on.sh` helper. Every script in the
+repository ends with one machine-readable line on stdout,
+`RESULT key=value ...`; values are single tokens separated by whitespace, and
+the last `RESULT` line wins if a script prints more than one.
 
 | script | success | failure |
 | --- | --- | --- |
@@ -190,28 +191,29 @@ wins if a script prints more than one.
 | `scripts/wait_adb.sh` | `RESULT connected=5555` | `RESULT error=timeout` |
 | `scripts/wifi-on.sh` | `RESULT wifi=on` | `RESULT error=no-device`, `RESULT error=wifi-off state=0` |
 
-A pin already running under another PID exits 0 with `RESULT skipped=running`.
-The app parses that line, keeps Termux's stdout, stderr and exit code, and
-writes one `pin.result` (or `script.result`) event to the journal. The raw
+A `pin-adb-port.sh` already running under another PID exits 0 with
+`RESULT skipped=running`; that applies to the manual and Android ≤10 use of the
+script. For `wifi-on.sh` the app parses the line, keeps Termux's stdout, stderr
+and exit code, and writes one `script.result` event to the journal. The raw
 bundle keys are Termux's own: `result` → `stdout`, `stderr`, `exitCode`, `err`,
 `errmsg`.
 
 What the person holding the phone sees:
 
-- **Success**: the Status page's **Pin result** row shows the script's own
-  `pinned=5555 (exit 0)`, and **Pinned port** reads
-  `listening on 5555; script pinned=5555`.
-- **Failure**: **Pin result** shows the script's error, its exit code and the
-  first stderr line, for example `error=no-adbd (exit 1); adbd: no devices`.
-  **Pinned port** carries the same reason instead of a bare `closed`, and the
-  full line is in the Diag journal under `pin.result`.
-- **Older Termux** (before 0.109): the pending intent is ignored, **Pin
-  result** stays `none`, and one `pin.fallback` journal event says the port
-  probe is the only evidence. Pinning itself behaves exactly as before.
+- **Wi-Fi success**: the Status page's **Wi-Fi script** row shows the script's
+  own `wifi=on (exit 0)`, and `wifi_client=termux` is in the journal.
+- **Wi-Fi failure**: **Wi-Fi script** shows the script's error, its exit code
+  and the first stderr line, for example `error=no-device (exit 1); wifi-on: no
+  adb device to ask`.
+- **Older Termux** (before 0.109): the pending intent is ignored, **Wi-Fi
+  script** stays `none`, and one `wifi.no_result` journal event says the result
+  will not arrive.
 
-The probe is still the authority on whether the socket answers; a script's
-RESULT line is only trusted for five minutes, so a later failure is not hidden
-by an old success.
+Pinning is not a script result at all: **Pinned port** is the app's TLS state
+(`listening on 5555`, `closed (asked the app's TLS client)`,
+`closed (the app's TLS client could not pin)`), and the dependency-free APK
+reports `pin.no_transport`. The probe remains the authority on whether the
+socket answers.
 
 Measured on this phone (Android 15, unrooted):
 

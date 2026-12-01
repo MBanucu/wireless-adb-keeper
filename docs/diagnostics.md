@@ -13,7 +13,7 @@ not only in `logcat`.
 
 - **Diag tab** in the app: a `key=value` snapshot (uptime, process start, the
   `oem.autostart` boot gate, unlock state, mode, service, wireless flag, port
-  5555 and adbd's TLS port, the last `pin_result` and `wifi_result`, the `perm.*`
+  5555 and adbd's TLS port, the last `wifi_result`, the `perm.*`
   permission audit, key and certificate presence, journal size) above the recent
   events, with **Copy journal**, **Copy diagnostics** and **Refresh**. The recent
   events and the kept previous build render in read-only terminal panes: newest
@@ -71,9 +71,8 @@ fields around it.
 | `adb_wifi_enabled` | the `adb_wifi_enabled` global setting |
 | `dev_settings` | the `development_settings_enabled` global setting |
 | `wifi_connected` | whether any Wi-Fi transport is connected |
-| `port_5555` | the fixed-port probe state, including the last script result |
+| `port_5555` | the fixed-port probe state: listening, waiting for the app's TLS client, or closed because this build has no pin transport |
 | `tls_port` | adbd's wireless-debugging TLS port, or `off`, `unknown` or `unverified` |
-| `pin_result` | the last `scripts/pin-adb-port.sh` RESULT line, or `none` |
 | `wifi_result` | the last `scripts/wifi-on.sh` RESULT line when Termux took the fallback, or `none` |
 | `wifi_client` | the last client that took a Wi-Fi-on request: `none`, `Wi-FiManager`, `app_tls`, `termux` or `panel` |
 | `last_result` | the last local-only state detail, naming the profile as `local link: <ssid> (<id>)`, or `suggestion <id>: <status>` per profile in auto mode |
@@ -82,10 +81,10 @@ fields around it.
 | `suggestion_held` | how many suggestions Android currently reports this app holds, or `unavailable` (before unlock or on Android 10) |
 | `perm.write_secure_settings` | granted / not granted, plus the exact `pm grant` line |
 | `perm.fine_location` | granted / not granted, plus the exact `pm grant` line (not needed before Android 10) |
-| `perm.run_command` | Termux `RUN_COMMAND` grant, plus the exact `pm grant` line; if Termux is missing, the install step comes first |
+| `perm.run_command` | optional Wi-Fi helper: Termux `RUN_COMMAND` grant, plus the exact `pm grant` line; if Termux is missing, the install step comes first |
 | `perm.notifications` | granted / not granted, plus how to allow notifications in system settings |
-| `perm.termux` | Termux installed, or how to install it |
-| `perm.termux_external_apps` | the requirement and command; deliberately not verifiable from this app |
+| `perm.termux` | optional Wi-Fi helper: Termux installed, or how to install it |
+| `perm.termux_external_apps` | optional Wi-Fi helper: the requirement and command; deliberately not verifiable from this app |
 | `key_present` | the ADB private key file exists |
 | `key_certificate` | the self-signed certificate file exists |
 | `journal_events` | how many entries the journal holds |
@@ -104,7 +103,8 @@ pressed instead of only after a failed write.
 app's files, so the audit shows the requirement and the command. Claiming
 "granted" without being able to check would turn a real failure into a wrong
 diagnosis. Termux does report the condition when it refuses a `RUN_COMMAND`;
-that becomes `pin.external_apps` in the journal.
+that becomes a warning `script.result` in the journal for the optional Wi-Fi
+helper. Pinning no longer uses Termux, so this row does not affect 5555.
 
 ### Per-profile suggestion records
 
@@ -204,7 +204,7 @@ unlock can already read it and the choice survives a reboot. While it is on, the
 page shows a note and the journal also records the high-frequency paths that are
 otherwise silent:
 
-- every pin probe, with the port state, the Termux state and what the probe did
+- every pin probe, with the port state and what the probe did
   (`diag.verbose.pin`);
 - every observed settings change (`diag.verbose.observer`);
 - every network callback transition, including the local-only link
@@ -360,29 +360,20 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `ensure.settings_refused` | error | the settings read worked but a `putInt` was refused |
 | `ensure.changed` | info | this call enabled wireless debugging |
 | `ensure.noop` | info | wireless debugging was already enabled |
-| `pin.state` | info | the 5555 probe is listening (the state includes a fresh script result) |
+| `pin.state` | info | the 5555 probe is listening |
 | `pin.wait_for_wifi` | info | a service started before unlock has no Wi-Fi network yet; the first pin attempt waits for `ConnectivityManager` |
-| `pin.blocked_locked` | info | the 5555 probe is closed, user 0 is locked, and the in-app TLS pin did not take; Termux is not asked until `ACTION_USER_UNLOCKED` because its home is credential-encrypted |
-| `pin.result` | info | Termux returned a successful `scripts/pin-adb-port.sh` result |
-| `pin.termux_missing` | warn | Termux is not installed; install it from F-Droid and set `allow-external-apps=true` |
-| `pin.external_apps` | warn | Termux refused `RUN_COMMAND` because `allow-external-apps` is off; set it in `~/.termux/termux.properties` |
-| `pin.no_permission` | warn | `com.termux.permission.RUN_COMMAND` is not granted; the detail carries the `pm grant` line |
-| `pin.run_refused` | warn | the `RunCommandService` start was refused (background start, `allow-external-apps`, or grant) |
-| `pin.script_failed` | warn | `scripts/pin-adb-port.sh` exited non-zero or printed an `error=` RESULT line |
-| `pin.no_result` | warn | Termux returned a bundle with no `RESULT` line |
-| `pin.port_closed` | warn | the script reported success, but `127.0.0.1:5555` still does not answer |
-| `pin.waiting` | info | a transport was asked to pin and the port or result is still pending |
+| `pin.no_transport` | warn | this build has no in-app pin client (the dependency-free `build.sh` APK); install the Gradle APK |
+| `pin.waiting` | info | the app's TLS client was asked to pin and the port is still closed |
 | `pin.tls_ok` | info | the in-app TLS client sent `tcpip:5555` over the app's trusted key |
 | `pin.tls_timeout` | warn | the in-app TLS pin did not finish inside its bound |
 | `pin.tls_untrusted` | warn | adbd does not trust the app key; pair again before relying on the in-app pin |
-| `pin.tls_failed` | warn | the in-app TLS transport could not discover, connect, or send `tcpip`; Termux fallback remains |
-| `pin.fallback` | warn | Termux predates result reporting, so the port probe is the only evidence |
+| `pin.tls_failed` | warn | the in-app TLS transport could not discover, connect, or send `tcpip`; check the pairing and retry |
 | `pin.pairing` | info | the pairing screen owns mDNS, so the pinned-port check waited instead of resolving |
 | `tls.port` | info | a discovered TLS port answered on `127.0.0.1` and is now shown |
 | `tls.dropped` | info | a previously verified TLS port stopped answering and was dropped |
 | `tls.resolve_failed` | warn | `NsdManager` could not resolve `_adb-tls-connect._tcp` (not `FAILURE_ALREADY_ACTIVE`, which waits for the next tick) |
 | `tls.discovery_failed` | warn | `NsdManager` could not start discovery for `_adb-tls-connect._tcp` |
-| `script.result` | info/warn | a non-pin Termux script result (`scripts/wifi-on.sh`), with exit code and stderr |
+| `script.result` | info/warn | a Termux script result (`scripts/wifi-on.sh`), with exit code and stderr |
 | `script.no_result` | warn | Termux sent no result bundle at all |
 | `wifi.suggest.no_service` | warn | `WifiManager` is unavailable (`-1`) |
 | `wifi.suggest.decrypt_failed` | warn | a profile's stored passphrase cannot be decrypted; the detail names its id; save it again (`-2`) |
@@ -439,7 +430,7 @@ ring buffer, and never contains a passphrase, control token or pairing code.
 | `diag.verbose.on` | info | the verbose window was opened from the Diagnostics page (one hour / 200 events) |
 | `diag.verbose.off` | info | the verbose window was closed from the Diagnostics page |
 | `diag.verbose.expired` | info | the window reached one hour or 200 events; verbose switched itself off (exactly one entry) |
-| `diag.verbose.pin` | info | verbose only: one per pin probe, with port state, Termux state and action |
+| `diag.verbose.pin` | info | verbose only: one per pin probe, with port state and action |
 | `diag.verbose.wifi` | info | verbose only: one per Wi-Fi-on attempt, naming the client that took it |
 | `diag.verbose.observer` | info | verbose only: one per observed settings change |
 | `diag.verbose.network` | info | verbose only: one per network callback transition |

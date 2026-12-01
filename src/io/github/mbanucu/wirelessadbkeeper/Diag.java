@@ -27,8 +27,8 @@ import java.util.Locale;
  *
  * <p>Every entry is one line: {@code time uptime level code detail}. The level
  * is info, warn or error; the code is a stable {@code area.action} string
- * (`boot.received`, `svc.start`, `ensure.changed`, `pin.state`, `pin.result`,
- * `pin.fallback`, `wifi.suggest.added`, ...) so a report can be searched and a
+ * (`boot.received`, `svc.start`, `ensure.changed`, `pin.state`, `pin.tls_failed`,
+ * `wifi.suggest.added`, ...) so a report can be searched and a
  * test can assert on it instead of on prose.
  *
  * <p>Two rules are enforced here rather than trusted: the journal is capped
@@ -209,7 +209,6 @@ public final class Diag {
                 () -> String.valueOf(Ensurer.isWifiConnected(c))));
         fields.add(new DiagSnapshot.Field("port_5555", PinnedPort::state));
         fields.add(new DiagSnapshot.Field("tls_port", MonitorService::tlsStatus));
-        fields.add(new DiagSnapshot.Field("pin_result", PinnedPort::result));
         fields.add(new DiagSnapshot.Field("wifi_result", WifiRadio::result));
         fields.add(new DiagSnapshot.Field("wifi_client", WifiRadio::client));
         fields.add(new DiagSnapshot.Field("last_result",
@@ -224,9 +223,9 @@ public final class Diag {
         fields.addAll(PermissionAudit.fields(new PermissionAudit.Inputs(
                 c.getPackageName(), Build.VERSION.SDK_INT,
                 Ensurer.hasPermission(c), LocalWifi.hasLocationPermission(c),
-                PinnedPort.termuxUsable(c),
+                WifiRadio.termuxUsable(c),
                 granted(c, PermissionAudit.POST_NOTIFICATIONS),
-                PinnedPort.hasTermux(c))));
+                WifiRadio.hasTermux(c))));
         fields.add(new DiagSnapshot.Field("key_present", () -> String.valueOf(
                 new File(AdbIdentity.dir(c), AdbIdentity.KEY_FILE).isFile())));
         fields.add(new DiagSnapshot.Field("key_certificate", () -> String.valueOf(

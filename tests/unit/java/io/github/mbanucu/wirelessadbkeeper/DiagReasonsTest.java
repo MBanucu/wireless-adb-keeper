@@ -4,19 +4,16 @@ import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.check;
 import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.checkTrue;
 import static io.github.mbanucu.wirelessadbkeeper.harness.TestSupport.report;
 
-import io.github.mbanucu.termux.TermuxResult;
-
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Keeper's coded failures and the classification of a finished pin script.
+ * Keeper's coded failures, without Android.
  *
  * <p>Two rules are checked here rather than on a device: one failure produces
- * exactly one event, and the more specific reason wins (a missing
- * {@code allow-external-apps} hides the exit code it causes).
+ * exactly one event, and every code is stable and distinct.
  */
 public final class DiagReasonsTest {
 
@@ -31,13 +28,6 @@ public final class DiagReasonsTest {
                     failure.code().matches("([a-z]+\\.)+[a-z_]+"));
             checkTrue("a Keeper failure has a known level: " + failure.code(),
                     level(failure.level()));
-        }
-        for (DiagReasons.PinReason reason : DiagReasons.PinReason.values()) {
-            codes.add(reason.code());
-            checkTrue("a pin reason has a stable code: " + reason.code(),
-                    reason.code().matches("pin\\.[a-z_]+"));
-            checkTrue("a pin reason has a known level: " + reason.code(),
-                    level(reason.level()));
         }
         for (DiagReasons.ProfileChange change : DiagReasons.ProfileChange.values()) {
             codes.add(change.code());
@@ -64,21 +54,6 @@ public final class DiagReasonsTest {
         check("a key failure is journalled at error", "error key.load_failed"
                 + " reason for key.load_failed", events.get(indexOf(
                         DiagReasons.Failure.KEY_LOAD_FAILED)));
-
-        check("a clean pin result is pin.result", DiagReasons.PinReason.OK,
-                DiagReasons.pinReason(result("RESULT pinned=5555\n", "", 0, -1, "")));
-        check("a missing allow-external-apps wins over the exit code",
-                DiagReasons.PinReason.EXTERNAL_APPS_OFF,
-                DiagReasons.pinReason(result("", "", null, 1,
-                        "allow-external-apps is not set to true")));
-        check("a Termux error is a refused RUN_COMMAND", DiagReasons.PinReason.RUN_REFUSED,
-                DiagReasons.pinReason(result("", "", null, 1, "could not run")));
-        check("no RESULT line is not success", DiagReasons.PinReason.NO_RESULT,
-                DiagReasons.pinReason(result("nothing here\n", "", 0, -1, "")));
-        check("a non-zero exit is a script failure", DiagReasons.PinReason.SCRIPT_FAILED,
-                DiagReasons.pinReason(result("RESULT error=no-adb\n", "", 1, -1, "")));
-        check("a null result is no result, not success", DiagReasons.PinReason.NO_RESULT,
-                DiagReasons.pinReason(null));
 
         check("a full profile store is wifi.profile.full",
                 DiagReasons.Failure.PROFILE_FULL,
@@ -126,11 +101,6 @@ public final class DiagReasonsTest {
         checkTrue("a journal line never contains a pairing code", !line.contains("canary-pair"));
 
         report("DiagReasonsTest");
-    }
-
-    private static TermuxResult result(String stdout, String stderr, Integer exit,
-                                       int errCode, String errmsg) {
-        return TermuxResult.parse("pin-adb-port.sh", stdout, stderr, exit, errCode, errmsg, 1L);
     }
 
     private static int indexOf(DiagReasons.Failure failure) {

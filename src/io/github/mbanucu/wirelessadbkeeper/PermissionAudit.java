@@ -16,6 +16,10 @@ import java.util.List;
  * is a property inside Termux's own private storage, and Android gives this
  * app no way to read it. Showing the requirement and the command is the
  * honest answer; guessing would turn a real failure into a wrong diagnosis.
+ *
+ * <p>The three Termux rows are optional: they only enable the {@code wifi-on.sh}
+ * fallback for turning the radio on. Pinning no longer needs Termux, so a
+ * missing install or grant is not a pin failure.
  */
 public final class PermissionAudit {
 
@@ -97,22 +101,23 @@ public final class PermissionAudit {
                 : state(in.fineLocation(), grantCommand(pkg, FINE_LOCATION))));
 
         rows.add(row("perm.run_command", !in.termuxInstalled()
-                ? "not granted; fix: install Termux from F-Droid, then "
-                        + grantCommand(pkg, RUN_COMMAND)
-                : state(in.runCommand(), grantCommand(pkg, RUN_COMMAND))));
+                ? "optional Wi-Fi-on helper: not installed; fix: install Termux"
+                        + " from F-Droid, then " + grantCommand(pkg, RUN_COMMAND)
+                : "optional Wi-Fi-on helper: "
+                        + state(in.runCommand(), grantCommand(pkg, RUN_COMMAND))));
 
         rows.add(row("perm.notifications", in.sdk() < 33
                 ? "no runtime permission before Android 13; allow notifications in system settings"
                 : state(in.notifications(), "allow notifications in system settings")));
 
         rows.add(row("perm.termux", in.termuxInstalled()
-                ? "installed"
-                : "not installed; fix: install Termux from F-Droid"));
+                ? "optional Wi-Fi-on helper: installed"
+                : "optional Wi-Fi-on helper: not installed; fix: install Termux from F-Droid"));
 
         rows.add(row("perm.termux_external_apps", in.termuxInstalled()
-                ? "not verifiable from this app; fix: set allow-external-apps=true"
-                        + " in ~/.termux/termux.properties"
-                : "not installed; fix: install Termux from F-Droid"));
+                ? "optional Wi-Fi-on helper: not verifiable from this app; fix: set"
+                        + " allow-external-apps=true in ~/.termux/termux.properties"
+                : "optional Wi-Fi-on helper: not installed; fix: install Termux from F-Droid"));
 
         return rows;
     }

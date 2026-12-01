@@ -74,17 +74,13 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   the Gradle-only class reflectively and gives the dependency-free bootstrap a
   plain scrollable fallback, the same seam as the autostart and control
   libraries (#131).
-- `PinnedPort` — probes `127.0.0.1:5555` every 10 seconds and, when nothing listens, asks
-  Termux to run `scripts/pin-adb-port.sh` through Termux's own `RUN_COMMAND` API. Its
+- `PinnedPort` — probes `127.0.0.1:5555` every 10 seconds and, when nothing
+  listens, asks the app's own paired key over TLS to send `tcpip:5555`. Its
   `state()` is the authoritative pinned-port text in the notification, and the
-  same 400 ms loopback probe is exposed for the TLS port. All the
-  decisions (when to ask, how often, whether Termux is usable) live here; the
-  intent extras, the result bundle keys and the parser come from
-  `io.github.mbanucu:termux-result:0.1.0` /
-  `io.github.mbanucu:termux-run-command:0.1.0`. The Gradle APK resolves those
-  from Maven Central, and `build.sh` uses the byte-identical vendored pin under
-  `third_party/termux-libs`, so the Termux fallback behaves the same in both
-  APKs.
+  same 400 ms loopback probe is exposed for the TLS port. All the decisions
+  (when to ask, how often) live here; the transport is loaded by name so the
+  dependency-free APK compiles without a client and reports `pin.no_transport`
+  instead of pinning. Termux is not part of this path.
 - `WifiRadio` — switches the Wi-Fi radio on. Apps lost that right in Android 10, so the
   Gradle build sends `shell:svc wifi enable` over the app's trusted TLS key. Termux's
   `scripts/wifi-on.sh` stays as the fallback for an unpaired install and for `build.sh`, and
@@ -100,8 +96,9 @@ samples and cannot be published, so it is the GitHub-handle form instead.
   `/proc/sys/net/ipv4/ip_local_port_range` is readable, which it is not from Termux).
   Single instance, wake lock held while running and released on exit, rotating log.
 - `scripts/pin-adb-port.sh` — attaches to adbd (a serial the keepalive already holds, then
-  mDNS, then the phone's TCP table or a scan) and sends `adb tcpip 5555`. Run by the
-  app, not by hand. Its last stdout line is `RESULT pinned=5555` (or
+  mDNS, then the phone's TCP table or a scan) and sends `adb tcpip 5555`. It stays for
+  the Android ≤10 path and manual recovery; the app pins through its own TLS key and
+  no longer runs this script. Its last stdout line is `RESULT pinned=5555` (or
   `RESULT error=no-adbd`); see [Script result contract](control.md#script-result-contract).
 - `scripts/pair-local.sh` — one-time bootstrap for a phone that has never been paired:
   pairs adbd over loopback and prints `uid=2000(shell)` as proof. See

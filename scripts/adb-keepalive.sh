@@ -118,9 +118,9 @@ ensure_shizuku() {
 # on random ports). Remembered so later rounds skip them.
 BAD=""
 
-# The keeper app pins adbd to 5555 when it can (pin-adb-port.sh). Prefer that
-# port, so this loop re-attaches there instead of hunting for a TLS port that no
-# longer exists. soft=1: a closed 5555 must stay a candidate for later rounds.
+# The keeper app pins adbd to 5555 when its key is paired; pin-adb-port.sh is
+# the manual fallback. Prefer that port, so this loop re-attaches there instead
+# of hunting for a TLS port that no longer exists. soft=1: a closed 5555 must stay a candidate for later rounds.
 PINNED_PORT=$ADB_PIN_PORT
 
 # try_port <port> [soft]

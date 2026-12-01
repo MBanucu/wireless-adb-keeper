@@ -11,8 +11,9 @@ keyguard interaction and no USB. The port is random per adbd start, and an mDNS
 record can outlive the listener, so every candidate is proved before it is
 used.
 
-This script runs on the laptop. It must not be copied into Termux; the phone
-side has `scripts/pin-adb-port.sh`, which uses loopback.
+This script runs on the laptop. It must not be copied into Termux. The Gradle
+APK owns the phone-side pin through its pairing key; `scripts/pin-adb-port.sh`
+remains for the Android ≤10 path and manual Termux use.
 
 ## Usage
 
@@ -156,8 +157,9 @@ were read-only connects; nothing on the phone was changed by this script.
   serial goes offline afterwards.
 - `--no-scan` is recommended for unattended hooks: the scan can take tens of
   seconds and is only the last resort.
-- Pinning still needs Termux on the phone (see the [README](../README.md)); this script only
-  attaches the host.
+- Pinning 5555 needs the Gradle APK's paired key (or the manual Android ≤10
+  script); this host script only attaches and, with `--tcpip`, asks adbd for
+  the port.
 
 Tests: `bash tools/preunlock-connect-test.sh` (fake `avahi-browse`/`adb` plus
 real loopback listeners; no phone, no reboot). It runs in `./gradlew

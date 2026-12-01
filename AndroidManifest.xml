@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="io.github.mbanucu.wirelessadbkeeper"
-    android:versionCode="11"
-    android:versionName="1.10">
+    android:versionCode="12"
+    android:versionName="1.11">
 
     <!-- Android 10 is the real floor: the reconnect features are built on
          WifiNetworkSuggestion and WifiNetworkSpecifier, which arrived in API 29.
