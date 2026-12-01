@@ -243,7 +243,8 @@ L3a is `tests/emulator.sh`. It is deliberately a wrapper, not a second
 harness: it requires exactly one online `emulator-*` serial (or an explicit
 `--serial`/`EMULATOR_SERIAL`), installs the debuggable Gradle APK, grants the
 three usable permissions, starts the monitor service, exposes 5555 inside the
-guest with `adb reverse tcp:5555 tcp:5555`, and invokes `tests/device.sh
+guest with `adb reverse tcp:5555 tcp:15555` (host 5555 belongs to the
+emulator's adb transport), and invokes `tests/device.sh
 --no-record --only ...` with `DEVICE_STATE=tests/out/emulator-state`. The
 runner's snapshot/restore trap, `zz-test-*` cleanup and exit codes are
 unchanged. A missing emulator or a non-emulator serial is exit 3, never a pass;
